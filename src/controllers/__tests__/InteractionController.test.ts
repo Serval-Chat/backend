@@ -3,29 +3,6 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Types } from 'mongoose';
 import { generateSnowflakeId } from '@/utils/snowflake';
 
-jest.mock('@/models/Bot', () => ({
-    Bot: {
-        find: jest.fn(),
-    },
-}));
-
-jest.mock('@/models/Server', () => ({
-    ServerMember: {
-        findOne: jest.fn(),
-        find: jest.fn(),
-    },
-}));
-
-jest.mock('@/models/User', () => ({
-    User: {
-        findById: jest.fn(),
-        findOne: jest.fn(),
-    },
-}));
-
-import { Bot } from '@/models/Bot';
-import { ServerMember } from '@/models/Server';
-import { User } from '@/models/User';
 import { InteractionController } from '../InteractionController';
 import { IsHumanGuard } from '@/modules/auth/bot.guard';
 
@@ -33,6 +10,7 @@ const wsServer = {
     broadcastToUser: jest.fn(),
     broadcastToChannel: jest.fn(),
     broadcastToServerWithPermission: jest.fn(),
+    broadcastToServer: jest.fn(),
 };
 const slashCommandRepo = {
     findByBotId: jest.fn(),
@@ -64,11 +42,33 @@ const permissionService = {
         }
     }),
     getAllServerPermissions: jest.fn(),
+    hasPermission: jest.fn(),
 };
 
 const serverMemberRepo = {
     findByServerAndUser: jest.fn(),
     findById: jest.fn(),
+    findBotUserIds: jest.fn(),
+    setTimeout: jest.fn(),
+    setNickname: jest.fn(),
+};
+const botRepo = {
+    findByUserIds: jest.fn(),
+};
+const userRepo = {
+    findById: jest.fn(),
+    findByExactName: jest.fn(),
+};
+const roleRepo = {
+    findByIdAndServer: jest.fn(),
+    findByServerIdAndNameIgnoreCase: jest.fn(),
+};
+const channelRepo = {
+    findByIdAndServer: jest.fn(),
+    findByServerIdAndNameIgnoreCase: jest.fn(),
+};
+const serverBanRepo = {
+    findByServerAndUser: jest.fn(),
 };
 const muteRepo = {
     checkExpired: jest.fn().mockResolvedValue(undefined),
@@ -92,14 +92,6 @@ const req = {
     },
 } as never;
 
-function chainResult(value: unknown) {
-    return {
-        populate: jest.fn().mockReturnThis(),
-        select: jest.fn().mockReturnThis(),
-        lean: jest.fn().mockResolvedValue(value),
-    };
-}
-
 describe('InteractionController', () => {
     let controller: InteractionController;
 
@@ -113,6 +105,11 @@ describe('InteractionController', () => {
             muteRepo as never,
             warningRepo as never,
             messageRepo as never,
+            botRepo as never,
+            userRepo as never,
+            roleRepo as never,
+            channelRepo as never,
+            serverBanRepo as never,
         );
         muteRepo.findActiveByUserId.mockResolvedValue(null);
         warningRepo.hasUnacknowledged.mockResolvedValue(false);
@@ -144,7 +141,7 @@ describe('InteractionController', () => {
             }),
         ).rejects.toThrow(ForbiddenException);
 
-        expect(ServerMember.findOne).not.toHaveBeenCalled();
+        expect(serverMemberRepo.findByServerAndUser).not.toHaveBeenCalled();
         expect(slashCommandRepo.findByNameAndBotIds).not.toHaveBeenCalled();
     });
 
@@ -167,7 +164,7 @@ describe('InteractionController', () => {
         ).rejects.toThrow(ForbiddenException);
 
         expect(muteRepo.findActiveByUserId).not.toHaveBeenCalled();
-        expect(ServerMember.findOne).not.toHaveBeenCalled();
+        expect(serverMemberRepo.findByServerAndUser).not.toHaveBeenCalled();
         expect(slashCommandRepo.findByNameAndBotIds).not.toHaveBeenCalled();
     });
 
@@ -177,20 +174,13 @@ describe('InteractionController', () => {
         const botUserId = generateSnowflakeId();
         const botId = generateSnowflakeId();
 
-        (ServerMember.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: 'member' }),
-        );
-        (ServerMember.find as jest.Mock).mockReturnValue(
-            chainResult([
-                {
-                    userId: botUserId,
-                    userIdUser: { isBot: true, snowflakeId: botUserId },
-                },
-            ]),
-        );
-        (Bot.find as jest.Mock).mockReturnValue(
-            chainResult([{ snowflakeId: botId, userId: botUserId }]),
-        );
+        serverMemberRepo.findByServerAndUser.mockResolvedValue({
+            _id: 'member',
+        });
+        serverMemberRepo.findBotUserIds.mockResolvedValue([botUserId]);
+        botRepo.findByUserIds.mockResolvedValue([
+            { snowflakeId: botId, userId: botUserId },
+        ]);
         permissionService.hasChannelPermission.mockResolvedValue(true);
         slashCommandRepo.findByNameAndBotIds.mockResolvedValue({
             snowflakeId: generateSnowflakeId(),
@@ -218,20 +208,13 @@ describe('InteractionController', () => {
         const botId = generateSnowflakeId();
         const invocationId = generateSnowflakeId();
 
-        (ServerMember.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: 'member' }),
-        );
-        (ServerMember.find as jest.Mock).mockReturnValue(
-            chainResult([
-                {
-                    userId: botUserId,
-                    userIdUser: { isBot: true, snowflakeId: botUserId },
-                },
-            ]),
-        );
-        (Bot.find as jest.Mock).mockReturnValue(
-            chainResult([{ snowflakeId: botId, userId: botUserId }]),
-        );
+        serverMemberRepo.findByServerAndUser.mockResolvedValue({
+            _id: 'member',
+        });
+        serverMemberRepo.findBotUserIds.mockResolvedValue([botUserId]);
+        botRepo.findByUserIds.mockResolvedValue([
+            { snowflakeId: botId, userId: botUserId },
+        ]);
         permissionService.hasChannelPermission.mockResolvedValue(true);
         slashCommandRepo.findByNameAndBotIds.mockResolvedValue({
             snowflakeId: generateSnowflakeId(),
@@ -273,20 +256,13 @@ describe('InteractionController', () => {
         const botId = generateSnowflakeId();
         const commandId = generateSnowflakeId();
 
-        (ServerMember.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: 'member' }),
-        );
-        (ServerMember.find as jest.Mock).mockReturnValue(
-            chainResult([
-                {
-                    userId: botUserId,
-                    userIdUser: { isBot: true, snowflakeId: botUserId },
-                },
-            ]),
-        );
-        (Bot.find as jest.Mock).mockReturnValue(
-            chainResult([{ snowflakeId: botId, userId: botUserId }]),
-        );
+        serverMemberRepo.findByServerAndUser.mockResolvedValue({
+            _id: 'member',
+        });
+        serverMemberRepo.findBotUserIds.mockResolvedValue([botUserId]);
+        botRepo.findByUserIds.mockResolvedValue([
+            { snowflakeId: botId, userId: botUserId },
+        ]);
         permissionService.hasChannelPermission.mockResolvedValue(true);
         slashCommandRepo.findById.mockResolvedValue({
             snowflakeId: commandId,
@@ -328,20 +304,13 @@ describe('InteractionController', () => {
         const otherBotId = generateSnowflakeId();
         const commandId = generateSnowflakeId();
 
-        (ServerMember.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: 'member' }),
-        );
-        (ServerMember.find as jest.Mock).mockReturnValue(
-            chainResult([
-                {
-                    userId: botUserId,
-                    userIdUser: { isBot: true, snowflakeId: botUserId },
-                },
-            ]),
-        );
-        (Bot.find as jest.Mock).mockReturnValue(
-            chainResult([{ snowflakeId: serverBotId, userId: botUserId }]),
-        );
+        serverMemberRepo.findByServerAndUser.mockResolvedValue({
+            _id: 'member',
+        });
+        serverMemberRepo.findBotUserIds.mockResolvedValue([botUserId]);
+        botRepo.findByUserIds.mockResolvedValue([
+            { snowflakeId: serverBotId, userId: botUserId },
+        ]);
         permissionService.hasChannelPermission.mockResolvedValue(true);
         slashCommandRepo.findById.mockResolvedValue({
             snowflakeId: commandId,
@@ -372,9 +341,9 @@ describe('InteractionController', () => {
         const messageId = generateSnowflakeId();
         const botUserId = new Types.ObjectId();
 
-        (ServerMember.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: 'member' }),
-        );
+        serverMemberRepo.findByServerAndUser.mockResolvedValue({
+            _id: 'member',
+        });
         permissionService.hasChannelPermission.mockResolvedValue(true);
         messageRepo.findById.mockResolvedValue({
             _id: new Types.ObjectId(),
@@ -390,9 +359,7 @@ describe('InteractionController', () => {
                 },
             ],
         });
-        (User.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: botUserId, isBot: true }),
-        );
+        userRepo.findById.mockResolvedValue({ _id: botUserId, isBot: true });
         permissionService.getAllServerPermissions.mockResolvedValue({
             sendMessages: true,
         });
@@ -428,9 +395,9 @@ describe('InteractionController', () => {
         const channelId = generateSnowflakeId();
         const messageId = new Types.ObjectId().toHexString();
 
-        (ServerMember.findOne as jest.Mock).mockReturnValue(
-            chainResult({ _id: 'member' }),
-        );
+        serverMemberRepo.findByServerAndUser.mockResolvedValue({
+            _id: 'member',
+        });
         permissionService.hasChannelPermission.mockResolvedValue(true);
         messageRepo.findById.mockResolvedValue({
             _id: new Types.ObjectId(messageId),
@@ -449,5 +416,199 @@ describe('InteractionController', () => {
                 customId: 'missing',
             }),
         ).rejects.toThrow(BadRequestException);
+    });
+
+    describe('system commands', () => {
+        const serverId = generateSnowflakeId();
+        const channelId = generateSnowflakeId();
+        const actorId = generateSnowflakeId();
+        const targetId = generateSnowflakeId();
+        const invocationId = generateSnowflakeId();
+
+        const run = (
+            command: string,
+            options: { name: string; value: string }[],
+        ) =>
+            controller['handleSystemCommand'](
+                actorId,
+                serverId,
+                channelId,
+                command,
+                options,
+                invocationId,
+            );
+
+        beforeEach(() => {
+            permissionService.hasPermission.mockResolvedValue(true);
+            serverMemberRepo.findByServerAndUser.mockResolvedValue({
+                userId: targetId,
+            });
+            userRepo.findById.mockImplementation(async (id: string) => ({
+                snowflakeId: id,
+                username: id === targetId ? 'target' : 'actor',
+            }));
+        });
+
+        it('times out a member found by exact name and announces it', async () => {
+            userRepo.findByExactName.mockResolvedValue([
+                { snowflakeId: targetId },
+            ]);
+            serverMemberRepo.setTimeout.mockResolvedValue({
+                serverId,
+                userId: targetId,
+                roles: [],
+            });
+
+            await run('timeout', [
+                { name: 'user', value: 'Target' },
+                { name: 'duration', value: '10' },
+            ]);
+
+            expect(userRepo.findByExactName).toHaveBeenCalledWith('Target');
+            expect(serverMemberRepo.setTimeout).toHaveBeenCalledWith(
+                serverId,
+                targetId,
+                expect.any(Date),
+            );
+            expect(wsServer.broadcastToServer).toHaveBeenCalledWith(
+                serverId,
+                expect.objectContaining({ type: 'member_updated' }),
+            );
+            expect(messageRepo.updateMessage).toHaveBeenCalledWith(
+                invocationId,
+                {
+                    text: expect.stringContaining(
+                        '**target** has been timed out for 10 minutes',
+                    ),
+                },
+            );
+        });
+
+        it('clears a timeout by user id', async () => {
+            serverMemberRepo.setTimeout.mockResolvedValue(null);
+
+            await run('untimeout', [{ name: 'user', value: targetId }]);
+
+            expect(serverMemberRepo.setTimeout).toHaveBeenCalledWith(
+                serverId,
+                targetId,
+                null,
+            );
+            expect(messageRepo.updateMessage).toHaveBeenCalledWith(
+                invocationId,
+                { text: 'Timeout removed from **target**.' },
+            );
+        });
+
+        it('clears your own nickname without needing moderateMembers', async () => {
+            permissionService.hasPermission.mockResolvedValue(false);
+            serverMemberRepo.setNickname.mockResolvedValue(null);
+
+            await run('nick', [{ name: 'nickname', value: '   ' }]);
+
+            expect(permissionService.hasPermission).not.toHaveBeenCalled();
+            expect(serverMemberRepo.findByServerAndUser).toHaveBeenCalledWith(
+                serverId,
+                actorId,
+            );
+            expect(serverMemberRepo.setNickname).toHaveBeenCalledWith(
+                serverId,
+                actorId,
+                null,
+            );
+        });
+
+        it('reports users who are not in the server', async () => {
+            serverMemberRepo.findByServerAndUser.mockResolvedValue(null);
+
+            await run('untimeout', [{ name: 'user', value: targetId }]);
+
+            expect(serverMemberRepo.setTimeout).not.toHaveBeenCalled();
+            expect(wsServer.broadcastToUser).toHaveBeenCalledWith(
+                actorId,
+                expect.objectContaining({
+                    payload: expect.objectContaining({
+                        text: `User "${targetId}" not found in this server.`,
+                    }),
+                }),
+            );
+        });
+    });
+
+    describe('option resolvers', () => {
+        const serverId = generateSnowflakeId();
+
+        it('prefers a same-named user who is a member, then one who is banned', async () => {
+            const [stranger, banned, member] = ['u1', 'u2', 'u3'].map((id) => ({
+                snowflakeId: id,
+                username: 'sam',
+            }));
+            userRepo.findByExactName.mockResolvedValue([
+                stranger,
+                banned,
+                member,
+            ]);
+            serverMemberRepo.findByServerAndUser.mockImplementation(
+                async (_s: string, userId: string) =>
+                    userId === 'u3' ? { userId } : null,
+            );
+            serverBanRepo.findByServerAndUser.mockImplementation(
+                async (_s: string, userId: string) =>
+                    userId === 'u2' ? { userId } : null,
+            );
+
+            await expect(
+                controller['resolveUser'](serverId, 'Sam'),
+            ).resolves.toMatchObject({ id: 'u3' });
+
+            serverMemberRepo.findByServerAndUser.mockResolvedValue(null);
+            await expect(
+                controller['resolveUser'](serverId, 'Sam'),
+            ).resolves.toMatchObject({ id: 'u2' });
+        });
+
+        it('resolves channels and roles by id within the server, or by name', async () => {
+            const channelId = generateSnowflakeId();
+            const roleId = generateSnowflakeId();
+            channelRepo.findByIdAndServer.mockResolvedValue({
+                snowflakeId: channelId,
+                name: 'general',
+                type: 'text',
+            });
+            channelRepo.findByServerIdAndNameIgnoreCase.mockResolvedValue({
+                snowflakeId: channelId,
+                name: 'general',
+                type: 'text',
+            });
+            roleRepo.findByIdAndServer.mockResolvedValue({
+                snowflakeId: roleId,
+                name: 'Mods',
+                color: null,
+            });
+            roleRepo.findByServerIdAndNameIgnoreCase.mockResolvedValue(null);
+
+            await expect(
+                controller['resolveChannel'](serverId, channelId),
+            ).resolves.toEqual({
+                id: channelId,
+                name: 'general',
+                type: 'text',
+            });
+            expect(channelRepo.findByIdAndServer).toHaveBeenCalledWith(
+                channelId,
+                serverId,
+            );
+            await controller['resolveChannel'](serverId, 'General');
+            expect(
+                channelRepo.findByServerIdAndNameIgnoreCase,
+            ).toHaveBeenCalledWith(serverId, 'General');
+
+            await expect(
+                controller['resolveRole'](serverId, `<roleid:'${roleId}'>`),
+            ).resolves.toEqual({ id: roleId, name: 'Mods', color: null });
+            await expect(
+                controller['resolveRole'](serverId, 'nobody'),
+            ).rejects.toThrow('Role "nobody" not found in this server');
+        });
     });
 });

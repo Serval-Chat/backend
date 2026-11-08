@@ -48,3 +48,36 @@ describe('MongooseRoleRepository.findManagedByBot', () => {
         expect(await repo.findManagedByBot('s3', 'bot-1')).toBeNull();
     });
 });
+
+describe('MongooseRoleRepository server-scoped lookups', () => {
+    it('finds a role by id only within its server', async () => {
+        const role = await Role.create({
+            serverId: 'scope-s1',
+            name: 'Scoped',
+        });
+
+        expect(
+            (await repo.findByIdAndServer(role.snowflakeId, 'scope-s1'))?.name,
+        ).toBe('Scoped');
+        expect(
+            await repo.findByIdAndServer(role.snowflakeId, 'scope-s2'),
+        ).toBeNull();
+    });
+
+    it('matches role names exactly, ignoring case and treating regex characters literally', async () => {
+        await Role.create([
+            { serverId: 'name-s1', name: 'Mods (EU)' },
+            { serverId: 'name-s1', name: 'Mods EU' },
+            { serverId: 'name-s2', name: 'mods (eu)' },
+        ]);
+
+        const found = await repo.findByServerIdAndNameIgnoreCase(
+            'name-s1',
+            'mods (eu)',
+        );
+        expect(found?.name).toBe('Mods (EU)');
+        expect(
+            await repo.findByServerIdAndNameIgnoreCase('name-s1', 'Mods'),
+        ).toBeNull();
+    });
+});

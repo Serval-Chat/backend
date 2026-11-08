@@ -80,4 +80,11 @@ export interface IRoleRepository {
     findMaxPositionByServerId(serverId: string): Promise<IRole | null>;
 
     findManagedByBot(serverId: string, botId: string): Promise<IRole | null>;
+
+    findByIdAndServer(id: string, serverId: string): Promise<IRole | null>;
+
+    findByServerIdAndNameIgnoreCase(
+        serverId: string,
+        name: string,
+    ): Promise<IRole | null>;
 }

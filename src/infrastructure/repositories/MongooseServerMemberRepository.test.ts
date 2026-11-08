@@ -397,3 +397,49 @@ describe('MongooseServerMemberRepository.countServersByUserIds', () => {
         expect(counts.has('count-other')).toBe(false);
     });
 });
+
+describe('MongooseServerMemberRepository bot and nickname helpers', () => {
+    it('counts a user’s memberships', async () => {
+        await ServerMember.create([
+            { serverId: 'cbu-s1', userId: 'cbu-u1' },
+            { serverId: 'cbu-s2', userId: 'cbu-u1' },
+        ]);
+
+        expect(await repo.countByUserId('cbu-u1')).toBe(2);
+        expect(await repo.countByUserId('cbu-none')).toBe(0);
+    });
+
+    it('lists bot users in a server, skipping humans and orphaned members', async () => {
+        const bot = await User.create({
+            username: `fbu_bot_${Date.now()}`,
+            login: `fbu_bot_${Date.now()}@example.com`,
+            password: 'password123',
+            isBot: true,
+        });
+        const human = await User.create({
+            username: `fbu_human_${Date.now()}`,
+            login: `fbu_human_${Date.now()}@example.com`,
+            password: 'password123',
+        });
+        await ServerMember.create([
+            { serverId: 'fbu-s1', userId: bot.snowflakeId },
+            { serverId: 'fbu-s1', userId: human.snowflakeId },
+            { serverId: 'fbu-s1', userId: 'deleted-user' },
+            { serverId: 'fbu-s2', userId: bot.snowflakeId },
+        ]);
+
+        expect(await repo.findBotUserIds('fbu-s1')).toEqual([bot.snowflakeId]);
+    });
+
+    it('sets and clears a nickname', async () => {
+        await ServerMember.create({ serverId: 'nick-s1', userId: 'nick-u1' });
+
+        const set = await repo.setNickname('nick-s1', 'nick-u1', 'Neko');
+        expect(set?.nickname).toBe('Neko');
+
+        const cleared = await repo.setNickname('nick-s1', 'nick-u1', null);
+        expect(cleared).not.toBeNull();
+        expect(cleared?.nickname).toBeUndefined();
+        expect(await repo.setNickname('nick-s1', 'nobody', 'x')).toBeNull();
+    });
+});

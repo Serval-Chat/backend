@@ -150,6 +150,39 @@ export class MongooseServerMemberRepository implements IServerMemberRepository {
         return await this.serverMemberModel.countDocuments({ serverId });
     }
 
+    public async countByUserId(userId: string): Promise<number> {
+        return await this.serverMemberModel.countDocuments({ userId });
+    }
+
+    public async findBotUserIds(serverId: string): Promise<string[]> {
+        const members = await this.serverMemberModel
+            .find({ serverId })
+            .populate<{
+                userIdUser: { isBot?: boolean; snowflakeId: string } | null;
+            }>('userIdUser', 'isBot snowflakeId')
+            .lean();
+        return members
+            .filter((m) => m.userIdUser?.isBot === true)
+            .map((m) => m.userIdUser?.snowflakeId)
+            .filter((id): id is string => id !== undefined);
+    }
+
+    public async setNickname(
+        serverId: string,
+        userId: string,
+        nickname: string | null,
+    ): Promise<IServerMember | null> {
+        return await this.serverMemberModel
+            .findOneAndUpdate(
+                { serverId, userId },
+                nickname === null
+                    ? { $unset: { nickname: 1 } }
+                    : { $set: { nickname } },
+                { returnDocument: 'after' },
+            )
+            .lean();
+    }
+
     public async countServersByUserIds(
         userIds: string[],
     ): Promise<Map<string, number>> {

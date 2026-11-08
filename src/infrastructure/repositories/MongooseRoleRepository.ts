@@ -5,6 +5,7 @@ import {
     IRolePermissions,
 } from '@/di/interfaces/IRoleRepository';
 import { Role } from '@/models/Server';
+import { escapeRegex } from '@/utils/regex';
 
 // Mongoose Role repository
 //
@@ -104,6 +105,23 @@ export class MongooseRoleRepository implements IRoleRepository {
         serverId: string,
     ): Promise<IRole | null> {
         return await Role.findOne({ serverId }).sort({ position: -1 }).lean();
+    }
+
+    public async findByIdAndServer(
+        id: string,
+        serverId: string,
+    ): Promise<IRole | null> {
+        return await Role.findOne({ serverId, snowflakeId: id }).lean();
+    }
+
+    public async findByServerIdAndNameIgnoreCase(
+        serverId: string,
+        name: string,
+    ): Promise<IRole | null> {
+        return await Role.findOne({
+            serverId,
+            name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+        }).lean();
     }
 
     public async findManagedByBot(

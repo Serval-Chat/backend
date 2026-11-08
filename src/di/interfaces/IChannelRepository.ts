@@ -70,6 +70,11 @@ export interface IChannelRepository {
     // Find channel by ID and Server ID
     findByIdAndServer(id: string, serverId: string): Promise<IChannel | null>;
 
+    findByServerIdAndNameIgnoreCase(
+        serverId: string,
+        name: string,
+    ): Promise<IChannel | null>;
+
     // Find all channels for a server
     findByServerId(serverId: string): Promise<IChannel[]>;
 

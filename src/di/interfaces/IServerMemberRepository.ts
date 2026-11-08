@@ -14,6 +14,7 @@ export interface IServerMember {
     // Timestamp of when the user joined the server
     joinedAt?: Date;
     communicationDisabledUntil?: Date;
+    nickname?: string;
     onboardingRequired?: boolean;
     rulesAcceptedAt?: Date | null;
     onboardingCompletedAt?: Date | null;
@@ -96,6 +97,16 @@ export interface IServerMemberRepository {
     countByServerId(serverId: string): Promise<number>;
 
     countServersByUserIds(userIds: string[]): Promise<Map<string, number>>;
+
+    countByUserId(userId: string): Promise<number>;
+
+    findBotUserIds(serverId: string): Promise<string[]>;
+
+    setNickname(
+        serverId: string,
+        userId: string,
+        nickname: string | null,
+    ): Promise<IServerMember | null>;
 
     // Delete server member by ID
     deleteById(memberId: string): Promise<boolean>;

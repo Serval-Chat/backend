@@ -14,7 +14,7 @@ import { ErrorMessages } from '@/constants/errorMessages';
 import type { PresenceStatus } from '@/types/presence';
 
 import { injectable } from 'inversify';
-import { normalizeRegexSearch } from '@/utils/regex';
+import { escapeRegex, normalizeRegexSearch } from '@/utils/regex';
 
 // Mongoose User repository
 //
@@ -502,6 +502,30 @@ export class MongooseUserRepository implements IUserRepository {
             { $unset: { decorationId: '' } },
         );
         return users.map((u) => u.snowflakeId);
+    }
+
+    public async findByExactName(name: string): Promise<IUser[]> {
+        const exact = new RegExp(`^${escapeRegex(name)}$`, 'i');
+        return this.toDomainList(
+            await this.userModel
+                .find({ $or: [{ username: exact }, { displayName: exact }] })
+                .lean(),
+        );
+    }
+
+    public async updateProfileFields(
+        id: string,
+        fields: {
+            displayName?: string;
+            bio?: string;
+            bannerColor?: string | null;
+        },
+    ): Promise<void> {
+        if (Object.keys(fields).length === 0) return;
+        await this.userModel.findOneAndUpdate(
+            { snowflakeId: id },
+            { $set: fields },
+        );
     }
 
     public async findBotIdsMatching(search: string): Promise<string[]> {

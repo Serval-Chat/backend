@@ -20,10 +20,8 @@ import {
     ApiBearerAuth,
 } from '@nestjs/swagger';
 import { InteractionSuccessResponseDTO } from '@/controllers/dto/interaction.response.dto';
-import { Types } from 'mongoose';
 
 import { TYPES } from '@/di/types';
-import { getDocumentId } from '@/utils/mongooseId';
 import { generateSnowflakeId, isValidSnowflakeId } from '@/utils/snowflake';
 import { assertDefined } from '@/utils/typeGuards';
 import { ErrorMessages } from '@/constants/errorMessages';
@@ -40,10 +38,7 @@ import type { IMuteRepository } from '@/di/interfaces/IMuteRepository';
 import type { IMessageRepository } from '@/di/interfaces/IMessageRepository';
 import { AuthGuard } from '@/modules/auth/auth.module';
 import { NoBot } from '@/modules/auth/bot.decorator';
-import { Bot } from '@/models/Bot';
 import type { AuthenticatedRequest } from '@/middleware/auth';
-import { ServerMember, Channel, Role, ServerBan } from '@/models/Server';
-import { User } from '@/models/User';
 import { PermissionService } from '@/permissions/PermissionService';
 import {
     CreateInteractionRequestDTO,
@@ -57,7 +52,11 @@ import type { IWarningRepository } from '@/di/interfaces/IWarningRepository';
 import { assertHttpNotWarned } from '@/utils/warning';
 import { mapPublicServerMember } from '@/utils/serverMember';
 import type { IEmbed, IEmbedButton } from '@/models/Embed';
-import { escapeRegex } from '@/utils/regex';
+import type { IBotRepository } from '@/di/interfaces/IBotRepository';
+import type { IUserRepository } from '@/di/interfaces/IUserRepository';
+import type { IRoleRepository } from '@/di/interfaces/IRoleRepository';
+import type { IChannelRepository } from '@/di/interfaces/IChannelRepository';
+import type { IServerBanRepository } from '@/di/interfaces/IServerBanRepository';
 
 interface InteractionOption {
     name: string;
@@ -96,23 +95,6 @@ const mapToInteractionCommand = (cmd: ISlashCommand): InteractionCommand => {
         shouldReply: cmd.shouldReply,
     };
 };
-
-interface PopulatedUser {
-    _id: Types.ObjectId;
-    snowflakeId: string;
-    username: string;
-    displayName?: string;
-    profilePicture?: string;
-    isBot?: boolean;
-}
-
-interface PopulatedServerMember {
-    _id: Types.ObjectId;
-    userId: string;
-    userIdUser: PopulatedUser;
-    serverId: Types.ObjectId;
-    communicationDisabledUntil?: Date;
-}
 
 const SYSTEM_COMMANDS: InteractionCommand[] = [
     {
@@ -196,6 +178,13 @@ export class InteractionController {
         private warningRepo: IWarningRepository,
         @Inject(TYPES.MessageRepository)
         private messageRepo: IMessageRepository,
+        @Inject(TYPES.BotRepository) private botRepo: IBotRepository,
+        @Inject(TYPES.UserRepository) private userRepo: IUserRepository,
+        @Inject(TYPES.RoleRepository) private roleRepo: IRoleRepository,
+        @Inject(TYPES.ChannelRepository)
+        private channelRepo: IChannelRepository,
+        @Inject(TYPES.ServerBanRepository)
+        private serverBanRepo: IServerBanRepository,
     ) {}
 
     @UseGuards(AuthGuard)
@@ -214,28 +203,17 @@ export class InteractionController {
             throw new NotFoundException('Invalid serverId');
         }
 
-        const member = await ServerMember.findOne({
-            serverId: serverId,
-            userId: req.user.id,
-        }).lean();
+        const member = await this.serverMemberRepo.findByServerAndUser(
+            serverId,
+            req.user.id,
+        );
 
         if (member === null) {
             throw new ForbiddenException('Not a member of this server');
         }
 
-        const botsInServer = await ServerMember.find({
-            serverId: serverId,
-        })
-            .populate<{
-                userIdUser: { isBot: boolean; snowflakeId: string };
-            }>('userIdUser', 'isBot snowflakeId')
-            .lean();
-
-        const botUserIds = botsInServer
-            .filter((m) => m.userIdUser.isBot === true)
-            .map((m) => m.userIdUser.snowflakeId);
-
-        const bots = await Bot.find({ userId: { $in: botUserIds } }).lean();
+        const botUserIds = await this.serverMemberRepo.findBotUserIds(serverId);
+        const bots = await this.botRepo.findByUserIds(botUserIds);
 
         const commandArrays = await Promise.all(
             bots.map((b) => this.slashCommandRepo.findByBotId(b.snowflakeId)),
@@ -283,10 +261,10 @@ export class InteractionController {
             throw new BadRequestException('Invalid serverId or channelId');
         }
 
-        const member = await ServerMember.findOne({
-            serverId: serverId,
-            userId: req.user.id,
-        }).lean();
+        const member = await this.serverMemberRepo.findByServerAndUser(
+            serverId,
+            req.user.id,
+        );
 
         if (member === null) {
             throw new ForbiddenException('Not a member of this server');
@@ -308,19 +286,8 @@ export class InteractionController {
             new ForbiddenException('Cannot send messages in this channel'),
         );
 
-        const botsInServer = await ServerMember.find({
-            serverId: serverId,
-        })
-            .populate<{
-                userIdUser: { isBot: boolean; snowflakeId: string };
-            }>('userIdUser', 'isBot snowflakeId')
-            .lean();
-
-        const botUserIds = botsInServer
-            .filter((m) => m.userIdUser.isBot === true)
-            .map((m) => m.userIdUser.snowflakeId);
-
-        const bots = await Bot.find({ userId: { $in: botUserIds } }).lean();
+        const botUserIds = await this.serverMemberRepo.findBotUserIds(serverId);
+        const bots = await this.botRepo.findByUserIds(botUserIds);
         const botsById = new Map(bots.map((b) => [b.snowflakeId, b]));
         const botIds = bots.map((b) => b.snowflakeId);
 
@@ -539,10 +506,10 @@ export class InteractionController {
             throw new BadRequestException('Invalid componentIndex');
         }
 
-        const member = await ServerMember.findOne({
-            serverId: serverId,
-            userId: req.user.id,
-        }).lean();
+        const member = await this.serverMemberRepo.findByServerAndUser(
+            serverId,
+            req.user.id,
+        );
         if (member === null) {
             throw new ForbiddenException('Not a member of this server');
         }
@@ -564,9 +531,7 @@ export class InteractionController {
                 );
             }
 
-            const botUser = await User.findOne({ snowflakeId: botUserId })
-                .select('isBot')
-                .lean();
+            const botUser = await this.userRepo.findById(botUserId);
             if (botUser?.isBot !== true) {
                 throw new BadRequestException('Target bot not found');
             }
@@ -619,11 +584,7 @@ export class InteractionController {
             throw new BadRequestException('Link buttons cannot be invoked');
         }
 
-        const messageSender = await User.findOne({
-            snowflakeId: message.senderId,
-        })
-            .select('isBot')
-            .lean();
+        const messageSender = await this.userRepo.findById(message.senderId);
         if (messageSender?.isBot !== true) {
             throw new BadRequestException(
                 'Only bot-authored message buttons can be invoked',
@@ -687,10 +648,10 @@ export class InteractionController {
             throw new BadRequestException('Invalid serverId or channelId');
         }
 
-        const botMember = await ServerMember.findOne({
-            serverId: serverId,
-            userId: req.user.id,
-        }).lean();
+        const botMember = await this.serverMemberRepo.findByServerAndUser(
+            serverId,
+            req.user.id,
+        );
 
         if (botMember === null) {
             throw new ForbiddenException('Bot is not a member of this server');
@@ -704,9 +665,7 @@ export class InteractionController {
             new ForbiddenException('Bot cannot view this channel'),
         );
 
-        const botUser = await User.findOne({ snowflakeId: req.user.id })
-            .select('username profilePicture isBot')
-            .lean();
+        const botUser = await this.userRepo.findById(req.user.id);
         const botProfilePicture =
             botUser?.profilePicture !== undefined &&
             botUser.profilePicture !== ''
@@ -833,38 +792,35 @@ export class InteractionController {
 
         const userOptionIsSnowflake: boolean = isValidSnowflakeId(userOption);
 
-        const findMemberByUserId = async (
+        const findTarget = async (
             uid: string,
-        ): Promise<PopulatedServerMember | null> =>
-            (await ServerMember.findOne({
+        ): Promise<{ userId: string; username: string } | null> => {
+            const member = await this.serverMemberRepo.findByServerAndUser(
                 serverId,
-                userId: uid,
-            }).populate<{ userIdUser: PopulatedUser }>(
-                'userIdUser',
-            )) as PopulatedServerMember | null;
+                uid,
+            );
+            if (member === null) return null;
+            const user = await this.userRepo.findById(uid);
+            return user === null
+                ? null
+                : { userId: user.snowflakeId, username: user.username ?? '' };
+        };
 
-        let targetMember: PopulatedServerMember | null = null;
+        let target: { userId: string; username: string } | null = null;
         if (userOption === undefined) {
-            targetMember = await findMemberByUserId(actorId);
+            target = await findTarget(actorId);
         } else if (typeof userOption === 'object' && 'id' in userOption) {
-            targetMember = await findMemberByUserId(userOption.id);
+            target = await findTarget(userOption.id);
         } else if (userOptionIsSnowflake && typeof userOption === 'string') {
-            targetMember = await findMemberByUserId(userOption);
+            target = await findTarget(userOption);
         } else if (typeof userOption === 'string') {
-            const escaped = escapeRegex(userOption);
-            const foundUser = await User.findOne({
-                $or: [
-                    { username: new RegExp(`^${escaped}$`, 'i') },
-                    { displayName: new RegExp(`^${escaped}$`, 'i') },
-                ],
-            }).lean();
-
-            if (foundUser !== null) {
-                targetMember = await findMemberByUserId(foundUser.snowflakeId);
+            const [foundUser] = await this.userRepo.findByExactName(userOption);
+            if (foundUser !== undefined) {
+                target = await findTarget(foundUser.snowflakeId);
             }
         }
 
-        if (targetMember === null) {
+        if (target === null) {
             await this.sendEphemeralResponse(
                 serverId,
                 channelId,
@@ -875,7 +831,7 @@ export class InteractionController {
             return;
         }
 
-        const targetUserId = targetMember.userIdUser.snowflakeId;
+        const targetUserId = target.userId;
 
         if (command === 'timeout') {
             const durationStr = options.find(
@@ -898,14 +854,11 @@ export class InteractionController {
             }
 
             const until = new Date(Date.now() + duration * 60 * 1000);
-            await ServerMember.updateOne(
-                { _id: getDocumentId(targetMember) as Types.ObjectId },
-                { $set: { communicationDisabledUntil: until } },
+            const updatedMember = await this.serverMemberRepo.setTimeout(
+                serverId,
+                targetUserId,
+                until,
             );
-
-            const updatedMember = await ServerMember.findById(
-                getDocumentId(targetMember) as Types.ObjectId,
-            ).lean();
             if (updatedMember !== null) {
                 this.wsServer.broadcastToServer(serverId, {
                     type: 'member_updated',
@@ -920,18 +873,15 @@ export class InteractionController {
             await this.sendResponse(
                 serverId,
                 channelId,
-                `**${targetMember.userIdUser.username}** has been timed out for ${duration} minutes. Reason: ${reason}`,
+                `**${target.username}** has been timed out for ${duration} minutes. Reason: ${reason}`,
                 invocationId,
             );
         } else if (command === 'untimeout') {
-            await ServerMember.updateOne(
-                { _id: getDocumentId(targetMember) as Types.ObjectId },
-                { $unset: { communicationDisabledUntil: 1 } },
+            const updatedMember = await this.serverMemberRepo.setTimeout(
+                serverId,
+                targetUserId,
+                null,
             );
-
-            const updatedMember = await ServerMember.findById(
-                getDocumentId(targetMember) as Types.ObjectId,
-            ).lean();
             if (updatedMember !== null) {
                 this.wsServer.broadcastToServer(serverId, {
                     type: 'member_updated',
@@ -945,7 +895,7 @@ export class InteractionController {
             await this.sendResponse(
                 serverId,
                 channelId,
-                `Timeout removed from **${targetMember.userIdUser.username}**.`,
+                `Timeout removed from **${target.username}**.`,
                 invocationId,
             );
         } else if (command === 'nick') {
@@ -963,21 +913,11 @@ export class InteractionController {
                 return;
             }
 
-            if (nicknameStr.length > 0) {
-                await ServerMember.updateOne(
-                    { _id: getDocumentId(targetMember) as Types.ObjectId },
-                    { $set: { nickname: nicknameStr } },
-                );
-            } else {
-                await ServerMember.updateOne(
-                    { _id: getDocumentId(targetMember) as Types.ObjectId },
-                    { $unset: { nickname: 1 } },
-                );
-            }
-
-            const updatedMember = await ServerMember.findById(
-                getDocumentId(targetMember) as Types.ObjectId,
-            ).lean();
+            const updatedMember = await this.serverMemberRepo.setNickname(
+                serverId,
+                targetUserId,
+                nicknameStr.length > 0 ? nicknameStr : null,
+            );
             if (updatedMember !== null) {
                 this.wsServer.broadcastToServer(serverId, {
                     type: 'member_updated',
@@ -1135,22 +1075,17 @@ export class InteractionController {
 
         let user;
         if (userId !== undefined && userId !== '') {
-            user = await User.findOne({ snowflakeId: userId }).lean();
+            user = await this.userRepo.findById(userId);
         } else {
-            const escaped = escapeRegex(value);
-            const foundUsers = await User.find({
-                $or: [
-                    { username: new RegExp(`^${escaped}$`, 'i') },
-                    { displayName: new RegExp(`^${escaped}$`, 'i') },
-                ],
-            }).lean();
+            const foundUsers = await this.userRepo.findByExactName(value);
 
             if (foundUsers.length > 0) {
                 for (const u of foundUsers) {
-                    const member = await ServerMember.findOne({
-                        serverId: serverId,
-                        userId: u.snowflakeId,
-                    }).lean();
+                    const member =
+                        await this.serverMemberRepo.findByServerAndUser(
+                            serverId,
+                            u.snowflakeId,
+                        );
                     if (member) {
                         user = u;
                         break;
@@ -1159,10 +1094,11 @@ export class InteractionController {
 
                 if (user === undefined) {
                     for (const u of foundUsers) {
-                        const ban = await ServerBan.findOne({
-                            serverId: serverId,
-                            userId: u.snowflakeId,
-                        }).lean();
+                        const ban =
+                            await this.serverBanRepo.findByServerAndUser(
+                                serverId,
+                                u.snowflakeId,
+                            );
                         if (ban) {
                             user = u;
                             break;
@@ -1179,7 +1115,7 @@ export class InteractionController {
 
         return {
             id: user.snowflakeId,
-            username: user.username,
+            username: user.username ?? '',
             displayName: user.displayName,
             profilePicture: user.profilePicture,
             isBot: user.isBot,
@@ -1203,15 +1139,15 @@ export class InteractionController {
 
         let channel;
         if (channelId !== undefined && channelId !== '') {
-            channel = await Channel.findOne({
-                serverId: serverId,
-                snowflakeId: channelId,
-            }).lean();
+            channel = await this.channelRepo.findByIdAndServer(
+                channelId,
+                serverId,
+            );
         } else {
-            channel = await Channel.findOne({
-                serverId: serverId,
-                name: new RegExp(`^${escapeRegex(value)}$`, 'i'),
-            }).lean();
+            channel = await this.channelRepo.findByServerIdAndNameIgnoreCase(
+                serverId,
+                value,
+            );
         }
 
         if (channel === null)
@@ -1242,15 +1178,12 @@ export class InteractionController {
 
         let role;
         if (roleId !== undefined && roleId !== '') {
-            role = await Role.findOne({
-                serverId: serverId,
-                snowflakeId: roleId,
-            }).lean();
+            role = await this.roleRepo.findByIdAndServer(roleId, serverId);
         } else {
-            role = await Role.findOne({
-                serverId: serverId,
-                name: new RegExp(`^${escapeRegex(value)}$`, 'i'),
-            }).lean();
+            role = await this.roleRepo.findByServerIdAndNameIgnoreCase(
+                serverId,
+                value,
+            );
         }
 
         if (role === null)
@@ -1259,7 +1192,7 @@ export class InteractionController {
         return {
             id: role.snowflakeId,
             name: role.name,
-            color: role.color,
+            color: role.color as string | undefined,
         };
     }
 }

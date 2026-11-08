@@ -114,3 +114,104 @@ describe('MongooseBotRepository', () => {
         });
     });
 });
+
+describe('MongooseBotRepository owner operations', () => {
+    const createBot = async (n: number, ownerId = 'owner-ops') => {
+        const user = await User.create({
+            username: `opsbot${n}`,
+            login: `opsbot${n}@example.com`,
+            password: 'password123',
+            isBot: true,
+            bio: `bio ${n}`,
+        });
+        const bot = await repo.create({
+            clientId: `ops-client-${n}`,
+            botTokenHash: `hash-${n}`,
+            userId: user.snowflakeId,
+            ownerId,
+            botPermissions: { readMessages: true, sendMessages: false },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return { user, bot };
+    };
+
+    it('creates bots and lists an owner’s bots newest first with owner fields', async () => {
+        const first = await createBot(1);
+        await createBot(2);
+        await createBot(3, 'someone-else');
+
+        expect(first.bot.snowflakeId).toMatch(/^\d+$/);
+        expect(await repo.countByOwner('owner-ops')).toBe(2);
+
+        const bots = await repo.findByOwnerWithUser('owner-ops');
+        expect(bots.map((b) => b.clientId)).toEqual([
+            'ops-client-2',
+            'ops-client-1',
+        ]);
+        expect(bots[0]?.userIdUser).toMatchObject({
+            username: 'opsbot2',
+            bio: 'bio 2',
+            createdAt: expect.any(Date),
+        });
+    });
+
+    it('populates different user fields for the public and owner views', async () => {
+        await createBot(4);
+        await User.updateOne(
+            { username: 'opsbot4' },
+            {
+                usernameGradient: {
+                    enabled: true,
+                    colors: ['#000000', '#ffffff'],
+                    angle: 90,
+                },
+            },
+        );
+
+        const pub = await repo.findByClientIdWithUser('ops-client-4', 'public');
+        const owner = await repo.findByClientIdWithUser(
+            'ops-client-4',
+            'owner',
+        );
+
+        const pubUser = pub?.userIdUser as Record<string, unknown> | undefined;
+        const ownerUser = owner?.userIdUser as
+            Record<string, unknown> | undefined;
+        expect(pubUser?.usernameGradient).toBeDefined();
+        expect(pubUser?.createdAt).toBeUndefined();
+        expect(ownerUser?.createdAt).toBeInstanceOf(Date);
+        expect(ownerUser?.usernameGradient).toBeUndefined();
+        expect(
+            await repo.findByClientIdWithUser('missing-client', 'owner'),
+        ).toBeNull();
+    });
+
+    it('finds bots by user ids', async () => {
+        const a = await createBot(5);
+        await createBot(6);
+
+        const bots = await repo.findByUserIds([a.user.snowflakeId, 'nobody']);
+
+        expect(bots.map((b) => b.clientId)).toEqual(['ops-client-5']);
+    });
+
+    it('updates only the given permissions, rotates the token hash, and deletes', async () => {
+        await createBot(7);
+
+        await repo.updatePermissions('ops-client-7', { sendMessages: true });
+        await repo.updatePermissions('ops-client-7', {});
+        await repo.updateTokenHash('ops-client-7', 'rotated-hash');
+
+        const stored = await Bot.findOne({ clientId: 'ops-client-7' })
+            .select('+botTokenHash')
+            .lean();
+        expect(stored?.botPermissions).toMatchObject({
+            readMessages: true,
+            sendMessages: true,
+        });
+        expect(stored?.botTokenHash).toBe('rotated-hash');
+
+        await repo.delete('ops-client-7');
+        expect(await repo.findByClientId('ops-client-7')).toBeNull();
+    });
+});

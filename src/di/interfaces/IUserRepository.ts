@@ -14,6 +14,9 @@ export interface CreateUserDTO {
     username: string;
     password: string;
     email?: string;
+    displayName?: string;
+    bio?: string;
+    isBot?: boolean;
 }
 
 // User interface (domain model)
@@ -320,6 +323,17 @@ export interface IUserRepository {
     clearDecorationFromAllUsers(decorationId: string): Promise<string[]>;
 
     findBotIdsMatching(search: string): Promise<string[]>;
+
+    findByExactName(name: string): Promise<IUser[]>;
+
+    updateProfileFields(
+        id: string,
+        fields: {
+            displayName?: string;
+            bio?: string;
+            bannerColor?: string | null;
+        },
+    ): Promise<void>;
 
     findNotificationPreferences(
         id: string,

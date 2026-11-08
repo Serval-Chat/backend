@@ -48,13 +48,11 @@ import type { ISlashCommandRepository } from '@/di/interfaces/ISlashCommandRepos
 import { AuthGuard } from '@/modules/auth/auth.module';
 import { Public } from '@/modules/auth/public.decorator';
 import {
-    Bot,
     BOT_PERMISSION_KEYS,
     DEFAULT_BOT_PERMISSIONS,
+    type BotPermissions,
     type IBot,
 } from '@/models/Bot';
-import { User } from '@/models/User';
-import { Server, ServerMember, ServerBan, Role } from '@/models/Server';
 import type { AuthenticatedRequest } from '@/middleware/auth';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { storage, imageFileFilter } from '@/config/multer';
@@ -76,7 +74,6 @@ import {
     mapBotToServerPermissions,
 } from '@/utils/botPermissions';
 import { PermissionService } from '@/permissions/PermissionService';
-import { getDocumentId } from '@/utils/mongooseId';
 import {
     CreateBotRequestDTO,
     UpdateBotRequestDTO,
@@ -84,6 +81,9 @@ import {
     AuthorizeBotRequestDTO,
     UpdateBotCommandsRequestDTO,
 } from './dto/bot.request.dto';
+import type { IBotRepository } from '@/di/interfaces/IBotRepository';
+import type { IServerRepository } from '@/di/interfaces/IServerRepository';
+import type { IServerBanRepository } from '@/di/interfaces/IServerBanRepository';
 
 function generateClientId(): string {
     return crypto.randomBytes(16).toString('hex');
@@ -139,7 +139,10 @@ type ResolvedBotDoc = Omit<LeanBotDoc, 'userId' | 'userIdUser'> & {
     userId: MappedUser;
 };
 
-async function sanitizeBotUsername(name: string): Promise<string> {
+async function sanitizeBotUsername(
+    name: string,
+    userRepo: IUserRepository,
+): Promise<string> {
     const base =
         name
             .toLowerCase()
@@ -148,7 +151,7 @@ async function sanitizeBotUsername(name: string): Promise<string> {
             .replace(/^_+|_+$/g, '')
             .slice(0, 28) || 'bot';
 
-    const existing = await User.findOne({ username: base }).lean();
+    const existing = await userRepo.findByUsername(base);
     if (!existing) return base;
 
     const suffix = crypto.randomBytes(2).toString('hex');
@@ -169,6 +172,10 @@ export class BotController {
         @Inject(TYPES.RoleRepository) private roleRepo: IRoleRepository,
         @Inject(TYPES.PermissionService)
         private permissionService: PermissionService,
+        @Inject(TYPES.BotRepository) private botRepo: IBotRepository,
+        @Inject(TYPES.ServerRepository) private serverRepo: IServerRepository,
+        @Inject(TYPES.ServerBanRepository)
+        private serverBanRepo: IServerBanRepository,
     ) {}
 
     private async broadcastCommandsUpdated(bot: {
@@ -214,12 +221,10 @@ export class BotController {
     @ApiOkResponse({ type: BotPublicInfoResponseDTO })
     public async getPublicInfo(@Param('clientId') clientId: string) {
         validateClientId(clientId);
-        const bot = (await Bot.findOne({ clientId })
-            .populate(
-                'userIdUser',
-                'username displayName bio profilePicture banner bannerColor usernameGradient isBot botVerified',
-            )
-            .lean()) as LeanBotDoc | null;
+        const bot = (await this.botRepo.findByClientIdWithUser(
+            clientId,
+            'public',
+        )) as LeanBotDoc | null;
 
         if (bot === null) throw new NotFoundException('Bot not found');
 
@@ -227,9 +232,9 @@ export class BotController {
         if (mappedUser === null)
             throw new NotFoundException('Bot user not found');
 
-        const serverCount = await ServerMember.countDocuments({
-            userId: mappedUser.id,
-        });
+        const serverCount = await this.serverMemberRepo.countByUserId(
+            mappedUser.id,
+        );
 
         return {
             clientId: bot.clientId,
@@ -255,7 +260,7 @@ export class BotController {
         @Param('clientId') clientId: string,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id) {
             throw new ForbiddenException('Not your bot');
@@ -265,7 +270,9 @@ export class BotController {
             return { message: 'Already verified or request pending.' };
         }
 
-        await Bot.updateOne({ clientId }, { verificationRequested: true });
+        await this.botRepo.updateVerification(clientId, {
+            verificationRequested: true,
+        });
 
         return { message: 'Verification requested' };
     }
@@ -289,7 +296,7 @@ export class BotController {
         }
 
         const ownerId = req.user.id;
-        const botCount = await Bot.countDocuments({ ownerId });
+        const botCount = await this.botRepo.countByOwner(ownerId);
         if (botCount >= 25) {
             throw new ForbiddenException('Maximum 25 bots per user');
         }
@@ -298,8 +305,8 @@ export class BotController {
         const botToken = generateBotToken();
         const botTokenHash = hashBotToken(botToken);
 
-        const username = await sanitizeBotUsername(name.trim());
-        const botUser = await User.create({
+        const username = await sanitizeBotUsername(name.trim(), this.userRepo);
+        const botUser = await this.userRepo.create({
             login: `bot.${clientId}`,
             username,
             displayName: name.trim(),
@@ -308,7 +315,7 @@ export class BotController {
             isBot: true,
         });
 
-        const bot = await Bot.create({
+        await this.botRepo.create({
             clientId,
             botTokenHash,
             userId: botUser.snowflakeId,
@@ -316,12 +323,10 @@ export class BotController {
             botPermissions: { ...DEFAULT_BOT_PERMISSIONS },
         });
 
-        const botDoc = (await Bot.findById(getDocumentId(bot))
-            .populate(
-                'userIdUser',
-                'username displayName bio profilePicture banner bannerColor isBot botVerified createdAt',
-            )
-            .lean()) as LeanBotDoc | null;
+        const botDoc = (await this.botRepo.findByClientIdWithUser(
+            clientId,
+            'owner',
+        )) as LeanBotDoc | null;
 
         return {
             bot: botDoc !== null ? this.resolveBotUser(botDoc) : null,
@@ -335,13 +340,9 @@ export class BotController {
     @ApiOkResponse({ type: [BotResponseDTO] })
     public async listBots(@Req() req: AuthenticatedRequest) {
         const ownerId = req.user.id;
-        const bots = (await Bot.find({ ownerId })
-            .populate(
-                'userIdUser',
-                'username displayName bio profilePicture banner bannerColor isBot botVerified createdAt',
-            )
-            .sort({ createdAt: -1 })
-            .lean()) as LeanBotDoc[];
+        const bots = (await this.botRepo.findByOwnerWithUser(
+            ownerId,
+        )) as LeanBotDoc[];
         return bots.map((b) => this.resolveBotUser(b));
     }
 
@@ -354,12 +355,10 @@ export class BotController {
         @Param('clientId') clientId: string,
     ) {
         validateClientId(clientId);
-        const bot = (await Bot.findOne({ clientId })
-            .populate(
-                'userIdUser',
-                'username displayName bio profilePicture banner bannerColor isBot botVerified createdAt',
-            )
-            .lean()) as LeanBotDoc | null;
+        const bot = (await this.botRepo.findByClientIdWithUser(
+            clientId,
+            'owner',
+        )) as LeanBotDoc | null;
 
         if (bot === null) throw new NotFoundException('Bot not found');
 
@@ -382,13 +381,17 @@ export class BotController {
         @Body() body: UpdateBotRequestDTO,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id) {
             throw new ForbiddenException('Not your bot');
         }
 
-        const update: Record<string, unknown> = {};
+        const update: {
+            displayName?: string;
+            bio?: string;
+            bannerColor?: string | null;
+        } = {};
         if (body.name !== undefined) {
             if (body.name.trim().length === 0)
                 throw new BadRequestException('name cannot be empty');
@@ -404,19 +407,12 @@ export class BotController {
                 : null;
         }
 
-        if (Object.keys(update).length > 0) {
-            await User.findOneAndUpdate(
-                { snowflakeId: bot.userId },
-                { $set: update },
-            );
-        }
+        await this.userRepo.updateProfileFields(bot.userId, update);
 
-        const updated = (await Bot.findOne({ clientId })
-            .populate(
-                'userIdUser',
-                'username displayName bio profilePicture banner bannerColor isBot botVerified createdAt',
-            )
-            .lean()) as LeanBotDoc | null;
+        const updated = (await this.botRepo.findByClientIdWithUser(
+            clientId,
+            'owner',
+        )) as LeanBotDoc | null;
 
         return updated !== null ? this.resolveBotUser(updated) : null;
     }
@@ -431,28 +427,24 @@ export class BotController {
         @Body() body: UpdateBotPermissionsRequestDTO,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId });
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id) {
             throw new ForbiddenException('Not your bot');
         }
 
+        const changes: BotPermissions = {};
         for (const key of BOT_PERMISSION_KEYS) {
             if (key in body && typeof body[key] === 'boolean') {
-                (bot.botPermissions as Record<string, boolean>)[key] =
-                    body[key];
+                changes[key] = body[key];
             }
         }
+        await this.botRepo.updatePermissions(clientId, changes);
 
-        bot.markModified('botPermissions');
-        await bot.save();
-
-        const updated = (await Bot.findOne({ clientId })
-            .populate(
-                'userIdUser',
-                'username displayName bio profilePicture banner bannerColor isBot botVerified createdAt',
-            )
-            .lean()) as LeanBotDoc | null;
+        const updated = (await this.botRepo.findByClientIdWithUser(
+            clientId,
+            'owner',
+        )) as LeanBotDoc | null;
 
         return updated !== null ? this.resolveBotUser(updated) : null;
     }
@@ -467,17 +459,14 @@ export class BotController {
         @Param('clientId') clientId: string,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId });
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id) {
             throw new ForbiddenException('Not your bot');
         }
 
-        await User.findOneAndUpdate(
-            { snowflakeId: bot.userId },
-            { deletedAt: new Date() },
-        );
-        await Bot.deleteOne({ clientId });
+        await this.userRepo.update(bot.userId, { deletedAt: new Date() });
+        await this.botRepo.delete(clientId);
 
         return { message: 'Bot deleted' };
     }
@@ -495,21 +484,20 @@ export class BotController {
         @Param('clientId') clientId: string,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId });
+        const bot = await this.botRepo.findByClientId(clientId);
 
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id) {
             throw new ForbiddenException('Not your bot');
         }
 
-        const botUser = await User.findOne({ snowflakeId: bot.userId }).lean();
+        const botUser = await this.userRepo.findById(bot.userId);
         if (botUser === null || botUser.deletedAt !== undefined) {
             throw new ForbiddenException('Bot account disabled');
         }
 
         const newToken = generateBotToken();
-        bot.botTokenHash = hashBotToken(newToken);
-        await bot.save();
+        await this.botRepo.updateTokenHash(clientId, hashBotToken(newToken));
 
         return { token: newToken };
     }
@@ -532,7 +520,7 @@ export class BotController {
             throw new BadRequestException('Valid serverId required');
         }
 
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.botPermissions.joinServers !== true) {
             throw new ForbiddenException(
@@ -540,25 +528,22 @@ export class BotController {
             );
         }
 
-        const server = await Server.findOne({ snowflakeId: serverId }).lean();
-        if (server === null || server.deletedAt !== undefined)
-            throw new NotFoundException('Server not found');
+        const server = await this.serverRepo.findById(serverId);
+        if (server === null) throw new NotFoundException('Server not found');
 
         const isOwner = server.ownerId.toString() === req.user.id;
         if (!isOwner) {
-            const membership = await ServerMember.findOne({
+            const membership = await this.serverMemberRepo.findByServerAndUser(
                 serverId,
-                userId: req.user.id,
-            }).lean();
+                req.user.id,
+            );
             if (membership === null)
                 throw new ForbiddenException('Not a member of this server');
 
-            const roles = await Role.find({
-                _id: { $in: membership.roles },
-            }).lean();
-            const canManage = roles.some(
-                (r) =>
-                    r.permissions.administrator || r.permissions.manageServer,
+            const canManage = await this.permissionService.hasPermission(
+                serverId,
+                req.user.id,
+                'manageServer',
             );
             if (!canManage) {
                 throw new ForbiddenException(
@@ -569,26 +554,24 @@ export class BotController {
 
         const botUserId = bot.userId.toString();
 
-        const alreadyMember = await ServerMember.findOne({
+        const alreadyMember = await this.serverMemberRepo.findByServerAndUser(
             serverId,
-            userId: botUserId,
-        }).lean();
+            botUserId,
+        );
         if (alreadyMember !== null) {
             throw new ConflictException('Bot is already in this server');
         }
 
-        const banned = await ServerBan.findOne({
+        const banned = await this.serverBanRepo.findByServerAndUser(
             serverId,
-            userId: botUserId,
-        }).lean();
+            botUserId,
+        );
         if (banned !== null)
             throw new ForbiddenException('Bot is banned from this server');
 
-        const botUser = await User.findOne({
-            snowflakeId: botUserId,
-        }).lean();
+        const botUser = await this.userRepo.findById(botUserId);
         if (botUser === null) throw new NotFoundException('Bot user not found');
-        const botName = botUser.displayName ?? botUser.username;
+        const botName = botUser.displayName ?? botUser.username ?? '';
 
         const position = 1;
 
@@ -611,15 +594,12 @@ export class BotController {
         });
 
         const roles: string[] = [managedRole.snowflakeId];
-        const everyoneRole = await Role.findOne({
-            serverId,
-            name: '@everyone',
-        }).lean();
+        const everyoneRole = await this.roleRepo.findEveryoneRole(serverId);
         if (everyoneRole !== null) roles.push(everyoneRole.snowflakeId);
         if (server.defaultRoleId !== undefined && server.defaultRoleId !== '')
             roles.push(server.defaultRoleId);
 
-        await ServerMember.create({
+        await this.serverMemberRepo.create({
             serverId,
             userId: botUserId,
             roles,
@@ -639,7 +619,7 @@ export class BotController {
             payload: {
                 serverId,
                 userId: botUserId.toString(),
-                username: botUser.username,
+                username: botUser.username ?? '',
             },
         });
 
@@ -655,7 +635,7 @@ export class BotController {
         @Param('clientId') clientId: string,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         const isOwner = bot.ownerId.toString() === req.user.id;
         const isSelf = bot.userId.toString() === req.user.id;
@@ -664,7 +644,7 @@ export class BotController {
         }
 
         const botUserId = bot.userId.toString();
-        const count = await ServerMember.countDocuments({ userId: botUserId });
+        const count = await this.serverMemberRepo.countByUserId(botUserId);
 
         return { count };
     }
@@ -678,7 +658,7 @@ export class BotController {
         @Param('clientId') clientId: string,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id) {
             throw new ForbiddenException('Not your bot');
@@ -698,7 +678,7 @@ export class BotController {
         @Body() body: UpdateBotCommandsRequestDTO,
     ) {
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
 
         const isOwner = bot.ownerId.toString() === req.user.id;
@@ -754,7 +734,7 @@ export class BotController {
             throw new BadRequestException(ErrorMessages.FILE.NO_FILE_UPLOADED);
 
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id)
             throw new ForbiddenException('Not your bot');
@@ -877,7 +857,7 @@ export class BotController {
             throw new BadRequestException(ErrorMessages.FILE.NO_FILE_UPLOADED);
 
         validateClientId(clientId);
-        const bot = await Bot.findOne({ clientId }).lean();
+        const bot = await this.botRepo.findByClientId(clientId);
         if (bot === null) throw new NotFoundException('Bot not found');
         if (bot.ownerId.toString() !== req.user.id)
             throw new ForbiddenException('Not your bot');

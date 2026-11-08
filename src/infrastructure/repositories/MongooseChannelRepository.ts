@@ -6,6 +6,7 @@ import {
     CreateChannelDTO,
 } from '@/di/interfaces/IChannelRepository';
 import { Channel } from '@/models/Server';
+import { escapeRegex } from '@/utils/regex';
 
 // Transform MongoDB document to match IChannel interface
 const transformChannel = (doc: unknown): IChannel | null => {
@@ -34,6 +35,18 @@ export class MongooseChannelRepository implements IChannelRepository {
     public async findById(id: string): Promise<IChannel | null> {
         const result = await Channel.findOne({ snowflakeId: id }).lean();
         return transformChannel(result);
+    }
+
+    public async findByServerIdAndNameIgnoreCase(
+        serverId: string,
+        name: string,
+    ): Promise<IChannel | null> {
+        return transformChannel(
+            await Channel.findOne({
+                serverId,
+                name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+            }).lean(),
+        );
     }
 
     public async findByIdAndServer(

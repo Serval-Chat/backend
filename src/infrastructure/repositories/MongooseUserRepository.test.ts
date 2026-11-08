@@ -189,3 +189,55 @@ describe('MongooseUserRepository.findBotIdsMatching', () => {
         );
     });
 });
+
+describe('MongooseUserRepository bot account helpers', () => {
+    test('creates bot accounts with display name and bio', async () => {
+        const created = await repo.create({
+            login: `bot.${Date.now()}`,
+            username: `botacct_${Date.now()}`,
+            password: 'password123',
+            displayName: 'Helper',
+            bio: 'I help',
+            isBot: true,
+        });
+
+        const stored = await User.findOne({
+            snowflakeId: created.snowflakeId,
+        }).lean();
+        expect(stored).toMatchObject({
+            displayName: 'Helper',
+            bio: 'I help',
+            isBot: true,
+        });
+    });
+
+    test('finds users whose username or display name equals the text, ignoring case', async () => {
+        const byUsername = await createUser({ username: 'Exact.Name' });
+        const byDisplay = await createUser({ displayName: 'exact.name' });
+        await createUser({ username: 'exact.name.longer' });
+        await createUser({ username: 'exactxname' });
+
+        const found = await repo.findByExactName('EXACT.NAME');
+
+        expect(found.map((u) => u.snowflakeId).sort()).toEqual(
+            [byUsername.snowflakeId, byDisplay.snowflakeId].sort(),
+        );
+    });
+
+    test('updates profile fields, including clearing the banner colour', async () => {
+        const user = await createUser({ bannerColor: '#123456', bio: 'old' });
+
+        await repo.updateProfileFields(user.snowflakeId, {
+            displayName: 'New Name',
+            bannerColor: null,
+        });
+        await repo.updateProfileFields(user.snowflakeId, {});
+
+        const stored = await User.findOne({
+            snowflakeId: user.snowflakeId,
+        }).lean();
+        expect(stored?.displayName).toBe('New Name');
+        expect(stored?.bannerColor).toBeNull();
+        expect(stored?.bio).toBe('old');
+    });
+});
