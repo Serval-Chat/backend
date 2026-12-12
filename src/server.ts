@@ -9,7 +9,7 @@ import { register } from '@/utils/metrics';
 import helmet from 'helmet';
 import cors from 'cors';
 import compression from 'compression';
-import { METRICS_TOKEN, PROJECT_LEVEL, FRONTEND_URL } from '@/config/env';
+import { METRICS_TOKEN, PROJECT_LEVEL, FRONTEND_ORIGIN } from '@/config/env';
 import routes from '@/routes/index';
 import { apiFloorLimiter } from '@/middleware/rateLimiting';
 import { toApiId } from '@/utils/mongooseId';
@@ -115,8 +115,6 @@ export function setupExpressApp(app: Application): Application {
                         'https://unpkg.com',
                         'https://*.githubusercontent.com',
                         'https://www.gravatar.com',
-                        'https://catfla.re/',
-                        'https://rolling.catfla.re/',
                         'https://static.klipy.com/',
                         ...TAURI_ALLOWED_ORIGINS,
                         ...(PROJECT_LEVEL === 'development'
@@ -136,17 +134,11 @@ export function setupExpressApp(app: Application): Application {
                     ],
                     connectSrc: [
                         "'self'",
-                        'https://ser.chat',
-                        'wss://ser.chat',
-                        'https://catfla.re',
-                        'https://rolling.catfla.re',
-                        'wss://catfla.re',
-                        'wss://rolling.catfla.re',
+                        FRONTEND_ORIGIN,
+                        FRONTEND_ORIGIN.replace(/^http/, 'ws'),
                         'https://tenor.googleapis.com',
                         'https://static.cloudflareinsights.com',
                         'https://cloudflareinsights.com',
-                        'wss://rtc.catfla.re',
-                        'https://rtc.catfla.re',
                         ...TAURI_ALLOWED_ORIGINS,
                         ...(PROJECT_LEVEL === 'development'
                             ? [
@@ -236,13 +228,7 @@ export function setupExpressApp(app: Application): Application {
 
     // CORS
     const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-    const PROD_ALLOWED_ORIGINS = [
-        'https://ser.chat',
-        'https://catfla.re',
-        'https://rolling.catfla.re',
-        FRONTEND_URL.replace(/\/$/, ''),
-        ...TAURI_ALLOWED_ORIGINS,
-    ];
+    const PROD_ALLOWED_ORIGINS = [FRONTEND_ORIGIN, ...TAURI_ALLOWED_ORIGINS];
 
     app.use(
         cors({

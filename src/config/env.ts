@@ -74,6 +74,13 @@ if (FRONTEND_URL !== '') {
     }
 }
 
+if (PROJECT_LEVEL === 'release' && (process.env.FRONTEND_URL ?? '') === '') {
+    throw new Error(
+        'FRONTEND_URL must be set in release. CORS and the CSP allow only this origin, so the localhost default would lock out the web app.',
+    );
+}
+const FRONTEND_ORIGIN = FRONTEND_URL !== '' ? new URL(FRONTEND_URL).origin : '';
+
 if (process.env.NODE_ENV === 'test' && PROJECT_LEVEL === 'release') {
     throw new Error(
         "NODE_ENV=test with PROJ_LEVEL=release. Refusing to start: this combination silently drops env validation and every rate limiter's shared store.",
@@ -168,6 +175,7 @@ export {
     MAILGUN_DOMAIN,
     MAILGUN_BASE_URL,
     FRONTEND_URL,
+    FRONTEND_ORIGIN,
     METRICS_TOKEN,
     LOKI_HOST,
     APP_VERSION,

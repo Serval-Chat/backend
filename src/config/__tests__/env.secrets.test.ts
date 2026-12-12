@@ -97,3 +97,33 @@ describe('NODE_ENV=test is refused when PROJ_LEVEL=release', () => {
         ).not.toThrow();
     });
 });
+
+describe('FRONTEND_URL in release', () => {
+    const NO_MAIL = { ...VALID, MAILGUN_API_KEY: '' };
+
+    it('refuses to start in release without an explicit FRONTEND_URL', () => {
+        expect(() =>
+            loadEnv({ ...NO_MAIL, PROJ_LEVEL: 'release', FRONTEND_URL: '' }),
+        ).toThrow(/FRONTEND_URL must be set in release/);
+    });
+
+    it('accepts release with FRONTEND_URL set', () => {
+        expect(() =>
+            loadEnv({
+                ...NO_MAIL,
+                PROJ_LEVEL: 'release',
+                FRONTEND_URL: 'https://ser.chat',
+            }),
+        ).not.toThrow(/FRONTEND_URL must be set/);
+    });
+
+    it('does not require FRONTEND_URL outside release', () => {
+        expect(() =>
+            loadEnv({
+                ...NO_MAIL,
+                PROJ_LEVEL: 'development',
+                FRONTEND_URL: '',
+            }),
+        ).not.toThrow(/FRONTEND_URL must be set/);
+    });
+});
