@@ -28,6 +28,8 @@ import {
 import {
     UpdateBioResponseDTO,
     UpdatePronounsResponseDTO,
+    UpdateTimezoneResponseDTO,
+    UpdateLocationResponseDTO,
     UpdateDisplayNameResponseDTO,
     UpdateCustomStatusResponseDTO,
     BulkStatusesResponseDTO,
@@ -54,6 +56,8 @@ import {
 import {
     UpdateBioRequestDTO,
     UpdatePronounsRequestDTO,
+    UpdateTimezoneRequestDTO,
+    UpdateLocationRequestDTO,
     UpdateDisplayNameRequestDTO,
     UpdateStatusRequestDTO,
     BulkStatusRequestDTO,
@@ -346,6 +350,10 @@ export class ProfileController {
                       }
                     : null;
         }
+
+        (mapped as UserProfileResponseDTO).timezone = user.timezone ?? null;
+        (mapped as UserProfileResponseDTO).country = user.country ?? null;
+        (mapped as UserProfileResponseDTO).city = user.city ?? null;
 
         (mapped as UserProfileResponseDTO).isPrivate =
             user.privacySettings?.privateProfile ?? false;
@@ -1414,6 +1422,136 @@ export class ProfileController {
             message: 'Pronouns updated successfully',
             pronouns: pronouns !== '' ? pronouns : '',
         };
+    }
+
+    @Patch('timezone')
+    @ApiBearerAuth()
+    @UseGuards(AuthGuard)
+    @NoBot()
+    @ApiOperation({
+        summary: 'Share a timezone on your profile, or stop sharing it',
+    })
+    @ApiOkResponse({
+        type: UpdateTimezoneResponseDTO,
+        description: 'Timezone updated',
+    })
+    public async updateTimezone(
+        @Req() req: AuthenticatedRequest,
+        @Body() body: UpdateTimezoneRequestDTO,
+    ): Promise<UpdateTimezoneResponseDTO> {
+        const userId = req.user.id;
+        // Store the canonical spelling so "utc" and "UTC" don't both persist.
+        const timezone =
+            body.timezone === null
+                ? null
+                : new Intl.DateTimeFormat('en-US', {
+                      timeZone: body.timezone,
+                  }).resolvedOptions().timeZone;
+
+        await this.userRepo.update(userId, { timezone });
+
+        try {
+            const payload = { userId, timezone };
+            const serverIds =
+                await this.serverMemberRepo.findServerIdsByUserId(userId);
+            serverIds.forEach((serverId) => {
+                this.wsServer.broadcastToServer(serverId.toString(), {
+                    type: 'user_updated',
+                    payload,
+                });
+            });
+
+            const friendships =
+                await this.friendshipRepo.findAllByUserId(userId);
+            friendships.forEach((friendship) => {
+                const friendId =
+                    friendship.userId.toString() === userId
+                        ? friendship.friendId.toString()
+                        : friendship.userId.toString();
+                this.wsServer.broadcastToUser(friendId, {
+                    type: 'user_updated',
+                    payload,
+                });
+            });
+
+            this.wsServer.broadcastToUser(userId, {
+                type: 'user_updated',
+                payload,
+            });
+        } catch (err) {
+            this.logger.error('Failed to emit timezone update:', err);
+        }
+
+        return { message: 'Timezone updated successfully', timezone };
+    }
+
+    @Patch('location')
+    @ApiBearerAuth()
+    @UseGuards(AuthGuard)
+    @NoBot()
+    @ApiOperation({
+        summary: 'Share a country and optional city on your profile, or stop',
+    })
+    @ApiOkResponse({
+        type: UpdateLocationResponseDTO,
+        description: 'Location updated',
+    })
+    public async updateLocation(
+        @Req() req: AuthenticatedRequest,
+        @Body() body: UpdateLocationRequestDTO,
+    ): Promise<UpdateLocationResponseDTO> {
+        const userId = req.user.id;
+        const country = body.country;
+        const city = body.city ?? null;
+
+        if (country === null && city !== null) {
+            throw new ApiError(400, 'A city can only be shared with a country');
+        }
+        // Clearing must stay possible while muted; only new free text is gated.
+        if (city !== null) {
+            await assertHttpNotMuted(this.muteRepo, userId, 'change your city');
+            await assertHttpNotWarned(
+                this.warningRepo,
+                userId,
+                'change your city',
+            );
+        }
+
+        await this.userRepo.update(userId, { country, city });
+
+        try {
+            const payload = { userId, country, city };
+            const serverIds =
+                await this.serverMemberRepo.findServerIdsByUserId(userId);
+            serverIds.forEach((serverId) => {
+                this.wsServer.broadcastToServer(serverId.toString(), {
+                    type: 'user_updated',
+                    payload,
+                });
+            });
+
+            const friendships =
+                await this.friendshipRepo.findAllByUserId(userId);
+            friendships.forEach((friendship) => {
+                const friendId =
+                    friendship.userId.toString() === userId
+                        ? friendship.friendId.toString()
+                        : friendship.userId.toString();
+                this.wsServer.broadcastToUser(friendId, {
+                    type: 'user_updated',
+                    payload,
+                });
+            });
+
+            this.wsServer.broadcastToUser(userId, {
+                type: 'user_updated',
+                payload,
+            });
+        } catch (err) {
+            this.logger.error('Failed to emit location update:', err);
+        }
+
+        return { message: 'Location updated successfully', country, city };
     }
 
     @Patch('display-name')

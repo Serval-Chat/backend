@@ -22,6 +22,25 @@ export class UpdatePronounsResponseDTO {
     public pronouns!: string;
 }
 
+export class UpdateTimezoneResponseDTO {
+    @ApiProperty()
+    public message!: string;
+
+    @ApiProperty({ type: String, nullable: true })
+    public timezone!: string | null;
+}
+
+export class UpdateLocationResponseDTO {
+    @ApiProperty()
+    public message!: string;
+
+    @ApiProperty({ type: String, nullable: true })
+    public country!: string | null;
+
+    @ApiProperty({ type: String, nullable: true })
+    public city!: string | null;
+}
+
 export class UpdateDisplayNameResponseDTO {
     @ApiProperty()
     public message!: string;

@@ -142,6 +142,29 @@ export class UserProfileResponseDTO {
     @ApiPropertyOptional()
     public pronouns?: string;
 
+    @ApiPropertyOptional({
+        type: String,
+        nullable: true,
+        description:
+            'IANA timezone the user opted to share; null when not shared',
+    })
+    public timezone?: string | null;
+
+    @ApiPropertyOptional({
+        type: String,
+        nullable: true,
+        description:
+            'ISO 3166-1 alpha-2 country the user opted to share; null when not shared',
+    })
+    public country?: string | null;
+
+    @ApiPropertyOptional({
+        type: String,
+        nullable: true,
+        description: 'City the user opted to share; only set with a country',
+    })
+    public city?: string | null;
+
     @ApiProperty({ type: [BadgeResponseDTO] })
     public badges!: BadgeResponseDTO[];
 

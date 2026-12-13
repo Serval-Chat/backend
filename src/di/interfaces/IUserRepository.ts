@@ -68,6 +68,9 @@ export interface IUser {
     createdAt?: Date;
     updatedAt?: Date;
     pronouns?: string;
+    timezone?: string | null;
+    country?: string | null;
+    city?: string | null;
     badges?: string[];
     totpSecret?: NonEmptyString | null;
     totpEnabled?: boolean;

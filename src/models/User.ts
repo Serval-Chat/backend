@@ -74,6 +74,9 @@ export interface IUser extends Document {
     displayName?: string;
     bio?: string;
     pronouns?: string;
+    timezone?: string | null;
+    country?: string | null;
+    city?: string | null;
     badges?: string[]; // Array of badge IDs
     decorationId?: string;
     totpSecret?: string | null;
@@ -234,6 +237,9 @@ const schema = new Schema<IUser>(
         anonymizedUsername: { type: String },
         bio: { type: String, maxlength: 500, trim: true },
         pronouns: { type: String, maxlength: 60, trim: true },
+        timezone: { type: String, maxlength: 64, default: null },
+        country: { type: String, maxlength: 2, default: null },
+        city: { type: String, maxlength: 64, trim: true, default: null },
         badges: { type: [String], default: [] },
         decorationId: { type: String, required: false },
         totpSecret: { type: String, default: null, select: false },
