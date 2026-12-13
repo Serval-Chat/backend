@@ -19,15 +19,13 @@ import {
 } from '@/utils/totp';
 import { normalizeEmail } from '@/utils/email';
 import { PasskeyService } from '@/services/PasskeyService';
+import { type BanInfo, findActiveBanInfo } from '@/utils/activeBan';
 
 export interface PasswordlessAuthResult {
     success: boolean;
     user?: IUser;
     error?: string;
-    ban?: {
-        reason: string;
-        expirationTimestamp?: Date;
-    };
+    ban?: BanInfo;
 }
 
 const RECOVERY_KEY_COUNT = 10;
@@ -159,20 +157,15 @@ export class PasswordlessService {
             };
         }
 
-        await this.banRepo.checkExpired(user.snowflakeId);
-        const activeBan = await this.banRepo.findActiveByUserId(
+        const activeBan = await findActiveBanInfo(
+            this.banRepo,
             user.snowflakeId,
         );
         if (activeBan) {
             return {
                 success: false,
                 error: ErrorMessages.AUTH.ACCOUNT_BANNED,
-                ban: {
-                    reason: activeBan.reason,
-                    ...(activeBan.expirationTimestamp !== undefined && {
-                        expirationTimestamp: activeBan.expirationTimestamp,
-                    }),
-                },
+                ban: activeBan,
             };
         }
 

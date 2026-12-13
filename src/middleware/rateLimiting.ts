@@ -343,6 +343,20 @@ export const passkeyLoginVerifyLimiter = makeLimiter(
     },
 );
 
+export const desktopAuthorizeLimiter = makeLimiter('rl:desktop-authorize:', {
+    windowMs: ONE_MINUTE,
+    max: 10,
+    keyGenerator: authenticatedUserKey,
+    message: 'Too many desktop sign-in attempts, please try again later.',
+});
+
+export const desktopTokenLimiter = makeLimiter('rl:desktop-token:', {
+    windowMs: ONE_MINUTE,
+    max: 10,
+    keyGenerator: clientIp,
+    message: 'Too many desktop sign-in attempts, please try again later.',
+});
+
 export const passwordlessEnableLimiter = makeLimiter(
     'rl:passwordless-enable:',
     {

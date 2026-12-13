@@ -29,6 +29,7 @@ import {
     WEBAUTHN_ORIGIN,
 } from '@/config/env';
 import type { IPasskeyCredential } from '@/models/PasskeyCredential';
+import { type BanInfo, findActiveBanInfo } from '@/utils/activeBan';
 
 export interface PasskeyCredentialSummary {
     id: string;
@@ -43,10 +44,7 @@ export interface PasskeyAuthResult {
     success: boolean;
     user?: IUser;
     error?: string;
-    ban?: {
-        reason: string;
-        expirationTimestamp?: Date;
-    };
+    ban?: BanInfo;
 }
 
 @injectable()
@@ -287,20 +285,15 @@ export class PasskeyService {
             };
         }
 
-        await this.banRepo.checkExpired(user.snowflakeId);
-        const activeBan = await this.banRepo.findActiveByUserId(
+        const activeBan = await findActiveBanInfo(
+            this.banRepo,
             user.snowflakeId,
         );
         if (activeBan) {
             return {
                 success: false,
                 error: ErrorMessages.AUTH.ACCOUNT_BANNED,
-                ban: {
-                    reason: activeBan.reason,
-                    ...(activeBan.expirationTimestamp !== undefined && {
-                        expirationTimestamp: activeBan.expirationTimestamp,
-                    }),
-                },
+                ban: activeBan,
             };
         }
 

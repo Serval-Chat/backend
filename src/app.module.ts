@@ -14,6 +14,7 @@ import { AuthModule, AuthGuard } from './modules/auth/auth.module';
 import { AuthController } from './controllers/AuthController';
 import { PasskeyController } from './controllers/PasskeyController';
 import { PasswordlessController } from './controllers/PasswordlessController';
+import { DesktopAuthController } from './controllers/DesktopAuthController';
 import { AdminPasswordlessController } from './controllers/AdminPasswordlessController';
 import { SessionController } from './controllers/SessionController';
 import { BlockController } from './controllers/BlockController';
@@ -79,6 +80,8 @@ import {
     passkeyManageLimiter,
     passkeyLoginOptionsLimiter,
     passkeyLoginVerifyLimiter,
+    desktopAuthorizeLimiter,
+    desktopTokenLimiter,
     passwordlessEnableLimiter,
     passwordlessRecoveryRegenerateLimiter,
     passwordlessRecoverLimiter,
@@ -160,6 +163,7 @@ import {
         AuthController,
         PasskeyController,
         PasswordlessController,
+        DesktopAuthController,
         AdminPasswordlessController,
         SessionController,
         BlockController,
@@ -393,6 +397,16 @@ export class AppModule {
 
         consumer.apply(passkeyLoginOptionsLimiter).forRoutes({
             path: 'api/v1/auth/passkey/login/options',
+            method: RequestMethod.POST,
+        });
+
+        consumer.apply(desktopAuthorizeLimiter).forRoutes({
+            path: 'api/v1/auth/desktop/authorize',
+            method: RequestMethod.POST,
+        });
+
+        consumer.apply(desktopTokenLimiter).forRoutes({
+            path: 'api/v1/auth/desktop/token',
             method: RequestMethod.POST,
         });
 
