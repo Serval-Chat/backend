@@ -280,4 +280,73 @@ describe('Server WS mention visibility', () => {
             expect.any(Object),
         );
     });
+
+    it('resolves mentioned users concurrently instead of one at a time', async () => {
+        const ids = [hex(), hex(), hex()];
+        const pending: Array<() => void> = [];
+        userRepo.findById.mockImplementation(
+            (id: string) =>
+                new Promise((resolve) => {
+                    pending.push(() =>
+                        resolve({ _id: id, username: `u-${id}` }),
+                    );
+                }),
+        );
+
+        const done = handleMentions(
+            SERVER_ID,
+            CHANNEL_ID,
+            SENDER_ID,
+            'sender',
+            ids,
+            [],
+            false,
+            message,
+        );
+        await new Promise((r) => setImmediate(r));
+
+        expect(userRepo.findById).toHaveBeenCalledTimes(ids.length);
+        pending.forEach((release) => release());
+        await done;
+        expect(pingService.addPing).toHaveBeenCalledTimes(ids.length);
+    });
+
+    it('keeps delivering to other users when one user fails', async () => {
+        const failing = hex();
+        userRepo.findById.mockImplementation(async (id: string) => {
+            if (id === failing) throw new Error('db hiccup');
+            return { _id: id, username: 'ok' };
+        });
+
+        await handleMentions(
+            SERVER_ID,
+            CHANNEL_ID,
+            SENDER_ID,
+            'sender',
+            [failing, VISIBLE_USER_ID],
+            [],
+            false,
+            message,
+        );
+
+        expect(pingService.addPing).toHaveBeenCalledWith(
+            VISIBLE_USER_ID,
+            expect.any(Object),
+        );
+    });
+
+    it('loads the member list once when both roles and everyone are mentioned', async () => {
+        await handleMentions(
+            SERVER_ID,
+            CHANNEL_ID,
+            SENDER_ID,
+            'sender',
+            [],
+            [ROLE_ID],
+            true,
+            message,
+        );
+
+        expect(serverMemberRepo.findByServerId).toHaveBeenCalledTimes(1);
+    });
 });

@@ -87,6 +87,9 @@ import type { IServerAuditLogService } from '@/di/interfaces/IServerAuditLogServ
 import { assertSlowModeAllows } from '@/utils/slowMode';
 import { extractCustomEmojiIds } from '@/utils/emojiParser';
 import { assertNoUnauthorizedExternalEmoji } from '@/utils/emojiOwnership';
+import { forEachWithConcurrency } from '@/utils/concurrency';
+
+const MENTION_FANOUT_CONCURRENCY = 16;
 
 /**
  * Controller for handling server/channel message events.
@@ -1559,10 +1562,13 @@ export class ServerController {
             }
         }
 
+        const allMembers =
+            mentionedRoleIds.length > 0 || mentionedEveryone
+                ? await this.serverMemberRepo.findByServerId(serverId)
+                : [];
+
         // Resolve role members
         if (mentionedRoleIds.length > 0) {
-            const allMembers =
-                await this.serverMemberRepo.findByServerId(serverId);
             for (const roleId of mentionedRoleIds) {
                 const membersWithRole = allMembers.filter((m) =>
                     m.roles.some((r) => r.toString() === roleId),
@@ -1577,8 +1583,6 @@ export class ServerController {
 
         // Resolve @everyone members
         if (mentionedEveryone) {
-            const allMembers =
-                await this.serverMemberRepo.findByServerId(serverId);
             allMembers.forEach((m) => {
                 if (m.userId.toString() !== senderId) {
                     allMentionedUserIds.add(m.userId.toString());
@@ -1589,80 +1593,91 @@ export class ServerController {
         const channel = await this.channelRepo.findById(channelId);
         const channelName = channel ? channel.name : 'Unknown';
 
-        // Send ping notifications to mentioned users
-        for (const mentionedUserId of allMentionedUserIds) {
-            const mentionedUser = await this.userRepo.findById(mentionedUserId);
-            if (!mentionedUser || mentionedUser.username === undefined)
-                continue;
+        await forEachWithConcurrency(
+            [...allMentionedUserIds],
+            MENTION_FANOUT_CONCURRENCY,
+            async (mentionedUserId) => {
+                try {
+                    const mentionedUser =
+                        await this.userRepo.findById(mentionedUserId);
+                    if (!mentionedUser || mentionedUser.username === undefined)
+                        return;
 
-            // Check if mentioned user is a member
-            const mentionedMember =
-                await this.serverMemberRepo.findByServerAndUser(
-                    serverId,
-                    mentionedUserId,
-                );
-            if (!mentionedMember) continue;
+                    // Check if mentioned user is a member
+                    const mentionedMember =
+                        await this.serverMemberRepo.findByServerAndUser(
+                            serverId,
+                            mentionedUserId,
+                        );
+                    if (!mentionedMember) return;
 
-            const canViewChannel =
-                await this.permissionService.hasChannelPermission(
-                    serverId,
-                    mentionedUserId,
-                    channelId,
-                    'viewChannels',
-                );
-            if (canViewChannel !== true) continue;
+                    const canViewChannel =
+                        await this.permissionService.hasChannelPermission(
+                            serverId,
+                            mentionedUserId,
+                            channelId,
+                            'viewChannels',
+                        );
+                    if (canViewChannel !== true) return;
 
-            if (message.messageId === '') continue;
+                    if (message.messageId === '') return;
 
-            // Store ping for ALL users (online and offline)
-            const pingData = {
-                type: 'mention' as const,
-                sender: senderUsername,
-                senderId,
-                serverId,
-                channelId,
-                message: {
-                    messageId: message.messageId,
-                    text: message.text,
-                    createdAt: message.createdAt,
-                },
-            };
+                    // Store ping for ALL users (online and offline)
+                    const pingData = {
+                        type: 'mention' as const,
+                        sender: senderUsername,
+                        senderId,
+                        serverId,
+                        channelId,
+                        message: {
+                            messageId: message.messageId,
+                            text: message.text,
+                            createdAt: message.createdAt,
+                        },
+                    };
 
-            const ping = await this.pingService.addPing(
-                mentionedUserId,
-                pingData,
-            );
+                    const ping = await this.pingService.addPing(
+                        mentionedUserId,
+                        pingData,
+                    );
 
-            notifyUser(mentionedUserId, 'mention', {
-                type: 'mention',
-                senderName: senderUsername,
-                serverId,
-                channelId,
-                channelName,
-                preview: message.text,
-            }).catch((err) =>
-                logger.error(
-                    `[ServerController] Failed to push notify: ${err}`,
-                ),
-            );
+                    // Emit socket event only for online users
+                    if (await this.wsServer.isUserOnline(mentionedUserId)) {
+                        const mentionPayload: IMentionEvent['payload'] = {
+                            type: 'mention',
+                            sender: senderUsername,
+                            senderId,
+                            serverId,
+                            channelId,
+                            pingId:
+                                ping.id === 'temporary' ? undefined : ping.id,
+                            message,
+                        };
 
-            // Emit socket event only for online users
-            if (await this.wsServer.isUserOnline(mentionedUserId)) {
-                const mentionPayload: IMentionEvent['payload'] = {
-                    type: 'mention',
-                    sender: senderUsername,
-                    senderId,
-                    serverId,
-                    channelId,
-                    pingId: ping.id === 'temporary' ? undefined : ping.id,
-                    message,
-                };
+                        this.wsServer.broadcastToUser(mentionedUserId, {
+                            type: 'mention',
+                            payload: mentionPayload,
+                        });
+                    }
 
-                this.wsServer.broadcastToUser(mentionedUserId, {
-                    type: 'mention',
-                    payload: mentionPayload,
-                });
-            }
-        }
+                    await notifyUser(mentionedUserId, 'mention', {
+                        type: 'mention',
+                        senderName: senderUsername,
+                        serverId,
+                        channelId,
+                        channelName,
+                        preview: message.text,
+                    }).catch((err) =>
+                        logger.error(
+                            `[ServerController] Failed to push notify: ${err}`,
+                        ),
+                    );
+                } catch (err) {
+                    logger.error(
+                        `[ServerController] Failed to deliver mention to ${mentionedUserId}: ${(err as Error).message}`,
+                    );
+                }
+            },
+        );
     }
 }

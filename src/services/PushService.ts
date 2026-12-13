@@ -159,6 +159,7 @@ async function sendToSubscription(
                 JSON.stringify(payload),
                 {
                     TTL: 86400, // 24h
+                    urgency: 'high',
                     vapidDetails: {
                         subject: `mailto:${VAPID_EMAIL}`,
                         publicKey: config.publicKey,

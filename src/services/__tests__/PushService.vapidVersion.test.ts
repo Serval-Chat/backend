@@ -1,3 +1,6 @@
+import type * as EnvModule from '@/config/env';
+import type * as PushServiceModule from '@/services/PushService';
+
 jest.mock('dotenv', () => {
     const real = jest.requireActual('dotenv');
     const config = (...args: unknown[]) => {
@@ -28,8 +31,8 @@ jest.mock('@/di/container', () => ({
 }));
 
 type PushModules = {
-    env: typeof import('@/config/env');
-    push: typeof import('@/services/PushService');
+    env: typeof EnvModule;
+    push: typeof PushServiceModule;
     webpush: { sendNotification: jest.Mock };
     PushSubscription: { find: jest.Mock; deleteOne: jest.Mock };
 };
@@ -87,6 +90,7 @@ describe('PushService VAPID key version', () => {
             { endpoint: 'https://push.example/1' },
             expect.any(String),
             expect.objectContaining({
+                urgency: 'high',
                 vapidDetails: {
                     subject: 'mailto:admin@localhost',
                     publicKey: 'pub',
