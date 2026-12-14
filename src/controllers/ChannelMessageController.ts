@@ -52,6 +52,7 @@ import { UserEditMessageRequestDTO } from './dto/user-message.request.dto';
 import { PollVoteRequestDTO } from './dto/poll-vote.request.dto';
 import { DmChannelMessageSearchQueryDTO } from './dto/message-search.request.dto';
 import { DmMessageSearchResponseDTO } from './dto/message-search.response.dto';
+import { isSystemMessage } from '@/utils/systemMessages';
 
 interface MessageWithReactions extends IMessage {
     reactions: ReactionData[];
@@ -306,7 +307,10 @@ export class ChannelMessageController {
         if (message === null || message.channelId !== channelId) {
             throw new NotFoundException(ErrorMessages.MESSAGE.NOT_FOUND);
         }
-        if (message.senderId.toString() !== userId) {
+        if (
+            isSystemMessage(message) ||
+            message.senderId.toString() !== userId
+        ) {
             throw new ForbiddenException(ErrorMessages.AUTH.UNAUTHORIZED);
         }
         assertDefined(message.receiverId, ErrorMessages.MESSAGE.NOT_FOUND);
@@ -361,7 +365,10 @@ export class ChannelMessageController {
         if (message === null || message.channelId !== channelId) {
             throw new NotFoundException(ErrorMessages.MESSAGE.NOT_FOUND);
         }
-        if (message.senderId.toString() !== userId) {
+        if (
+            isSystemMessage(message) ||
+            message.senderId.toString() !== userId
+        ) {
             throw new ForbiddenException(ErrorMessages.AUTH.UNAUTHORIZED);
         }
         assertDefined(message.receiverId, ErrorMessages.MESSAGE.NOT_FOUND);

@@ -123,6 +123,26 @@ export class UpdateServerRequestDTO {
     @IsRoleId()
     public defaultRoleId?: string | null;
 
+    @ApiPropertyOptional({
+        nullable: true,
+        type: String,
+        description:
+            'Text channel that receives system messages such as member joins; null disables them',
+    })
+    @IsOptional()
+    @IsChannelId()
+    public systemChannelId?: string | null;
+
+    @ApiPropertyOptional()
+    @IsOptional()
+    @IsBoolean()
+    public joinMessagesEnabled?: boolean;
+
+    @ApiPropertyOptional()
+    @IsOptional()
+    @IsBoolean()
+    public leaveMessagesEnabled?: boolean;
+
     @ApiPropertyOptional({ type: [String] })
     @IsOptional()
     @IsArray()

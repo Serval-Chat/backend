@@ -72,6 +72,8 @@ import {
     BulkDeleteMessagesRequestDTO,
 } from './dto/server-message.request.dto';
 import { PollVoteRequestDTO } from './dto/poll-vote.request.dto';
+import { isSystemMessage } from '@/utils/systemMessages';
+import { SystemMessageService } from '@/services/SystemMessageService';
 
 @Controller('api/v1/servers/:serverId/channels/:channelId/messages')
 @ApiTags('Server Messages')
@@ -109,6 +111,8 @@ export class ServerMessageController {
         private redisService: IRedisService,
         @Inject(TYPES.MessageSearchService)
         private searchService: IMessageSearchService,
+        @Inject(TYPES.SystemMessageService)
+        private systemMessageService: SystemMessageService,
     ) {}
 
     private allowlistProxyUrls(msgs: IMessage[]): void {
@@ -402,6 +406,15 @@ export class ServerMessageController {
                 ErrorMessages.CHANNEL.NO_PERMISSION_EXTERNAL_EMOJI,
             ),
         });
+
+        if (body.replyToId !== undefined && body.replyToId !== '') {
+            const replyTarget = await this.messageRepo.findById(body.replyToId);
+            if (replyTarget !== null && isSystemMessage(replyTarget)) {
+                throw new BadRequestException(
+                    ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+                );
+            }
+        }
 
         const message = await this.messageRepo.create({
             serverId: serverId,
@@ -760,6 +773,12 @@ export class ServerMessageController {
 
         if (message.deletedAt) {
             throw new BadRequestException('Cannot edit a deleted message');
+        }
+
+        if (isSystemMessage(message)) {
+            throw new BadRequestException(
+                ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+            );
         }
 
         if (message.senderId.toString() !== userId) {
@@ -1147,7 +1166,7 @@ export class ServerMessageController {
         if (
             canManage !== true &&
             canDeleteOthers !== true &&
-            message.senderId.toString() !== userId
+            (isSystemMessage(message) || message.senderId.toString() !== userId)
         ) {
             throw new ForbiddenException(
                 ErrorMessages.MESSAGE.NO_PERMISSION_DELETE,
@@ -1281,6 +1300,12 @@ export class ServerMessageController {
             throw new BadRequestException('Cannot pin a deleted message');
         }
 
+        if (isSystemMessage(message)) {
+            throw new BadRequestException(
+                ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+            );
+        }
+
         const updated = await this.messageRepo.updateMessage(
             message.snowflakeId,
             {
@@ -1332,6 +1357,22 @@ export class ServerMessageController {
                     messageText: message.text,
                 },
             });
+
+            if (updated.isPinned === true) {
+                await this.systemMessageService
+                    .announcePin({
+                        serverId,
+                        channelId,
+                        actorId: userId,
+                        pinnedMessageId: message.snowflakeId,
+                    })
+                    .catch((err: unknown) => {
+                        this.logger.error(
+                            '[ServerMessageController] Failed to announce pin',
+                            err,
+                        );
+                    });
+            }
         }
 
         if (updated === null) {
@@ -1386,6 +1427,12 @@ export class ServerMessageController {
 
         if (message.deletedAt) {
             throw new BadRequestException('Cannot sticky a deleted message');
+        }
+
+        if (isSystemMessage(message)) {
+            throw new BadRequestException(
+                ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+            );
         }
 
         const updated = await this.messageRepo.updateMessage(

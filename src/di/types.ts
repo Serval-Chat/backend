@@ -64,6 +64,7 @@ export const TYPES = {
     EmbedService: Symbol.for('EmbedService'),
     ServerVerificationService: Symbol.for('ServerVerificationService'),
     ServerDiscoveryService: Symbol.for('ServerDiscoveryService'),
+    SystemMessageService: Symbol.for('SystemMessageService'),
     MessageSearchService: Symbol.for('MessageSearchService'),
     ChannelService: Symbol.for('ChannelService'),
     ElasticsearchConfig: Symbol.for('ElasticsearchConfig'),

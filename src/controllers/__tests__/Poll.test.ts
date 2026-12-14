@@ -133,6 +133,7 @@ function buildController(): void {
             indexChannelMessage: jest.fn().mockResolvedValue(undefined),
             removeChannelMessage: jest.fn().mockResolvedValue(undefined),
         } as never,
+        { announcePin: jest.fn().mockResolvedValue(null) } as never,
     );
 }
 

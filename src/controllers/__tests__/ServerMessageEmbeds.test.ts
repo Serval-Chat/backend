@@ -89,6 +89,7 @@ describe('ServerMessageController embeds', () => {
                 indexChannelMessage: jest.fn().mockResolvedValue(undefined),
                 removeChannelMessage: jest.fn().mockResolvedValue(undefined),
             } as never, // IMessageSearchService
+            { announcePin: jest.fn().mockResolvedValue(null) } as never,
         );
 
         mockServerRepo.findById.mockResolvedValue({

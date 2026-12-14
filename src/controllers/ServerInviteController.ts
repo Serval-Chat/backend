@@ -51,6 +51,7 @@ import {
     InviteDeletedResponseDTO,
 } from '@/controllers/dto/server-invite.response.dto';
 import { ServerDiscoveryService } from '@/services/ServerDiscoveryService';
+import { SystemMessageService } from '@/services/SystemMessageService';
 import {
     isInviteExpired,
     isInviteMaxedOut,
@@ -93,6 +94,8 @@ export class ServerInviteController {
         private discoveryService: ServerDiscoveryService,
         @Inject(TYPES.WarningRepository)
         private warningRepo: IWarningRepository,
+        @Inject(TYPES.SystemMessageService)
+        private systemMessageService: SystemMessageService,
     ) {}
 
     @Get('servers/:serverId/invites')
@@ -504,6 +507,15 @@ export class ServerInviteController {
                         : undefined,
             },
         });
+
+        await this.systemMessageService
+            .announceMemberJoin(serverId, userId)
+            .catch((err: unknown) => {
+                this.logger.error(
+                    'Failed to send member join message',
+                    (err as Error).stack,
+                );
+            });
 
         await this.discoveryService.refreshServer(serverId);
 

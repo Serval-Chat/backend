@@ -121,6 +121,8 @@ export const ErrorMessages = {
         NOT_FOUND: 'Message not found',
         TEXT_REQUIRED: 'Message text is required',
         ONLY_SENDER_EDIT: 'Only sender can edit message',
+        SYSTEM_MESSAGE_IMMUTABLE:
+            'System messages cannot be edited, pinned or replied to',
         NO_PERMISSION_DELETE: 'No permission to delete message',
         CONTENT_REQUIRED: 'Content required',
         NOT_IN_CONVERSATION: 'Message not part of this conversation',

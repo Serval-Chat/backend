@@ -42,6 +42,7 @@ describe('ServerInviteController - vanity link join path', () => {
 
     const mockLogger = {
         warn: jest.fn(),
+        error: jest.fn(),
     } as any;
 
     const mockWsServer = {
@@ -65,6 +66,10 @@ describe('ServerInviteController - vanity link join path', () => {
         hasUnacknowledged: jest.fn(),
     } as any;
 
+    const mockSystemMessageService = {
+        announceMemberJoin: jest.fn(),
+    } as any;
+
     const SERVER_ID = 'server1';
     const USER_ID = 'user1';
 
@@ -85,6 +90,7 @@ describe('ServerInviteController - vanity link join path', () => {
             mockUserRepo,
             mockDiscoveryService,
             mockWarningRepo,
+            mockSystemMessageService,
         );
 
         mockServerMemberRepo.findByServerAndUser.mockResolvedValue(null);
@@ -104,6 +110,7 @@ describe('ServerInviteController - vanity link join path', () => {
         mockUserRepo.findById.mockResolvedValue({ username: 'joiner' });
         mockInviteRepo.releaseUse.mockResolvedValue(undefined);
         mockWarningRepo.hasUnacknowledged.mockResolvedValue(false);
+        mockSystemMessageService.announceMemberJoin.mockResolvedValue(null);
         mockPermissionService.requireAnyPermission.mockResolvedValue(undefined);
         mockVanityLinkRepo.findByCode.mockResolvedValue(null);
         mockInviteRepo.create.mockImplementation(
@@ -212,6 +219,53 @@ describe('ServerInviteController - vanity link join path', () => {
                     }),
                 }),
             );
+        });
+
+        it('announces the join after the member is created', async () => {
+            mockInviteRepo.findByCode.mockResolvedValue(null);
+            mockVanityLinkRepo.findByCode.mockResolvedValue({
+                serverId: SERVER_ID,
+                code: 'myserver',
+            });
+
+            await controller.joinServer('myserver', USER_ID);
+
+            expect(
+                mockSystemMessageService.announceMemberJoin,
+            ).toHaveBeenCalledWith(SERVER_ID, USER_ID);
+        });
+
+        it('still completes the join when the join message fails', async () => {
+            mockInviteRepo.findByCode.mockResolvedValue(null);
+            mockVanityLinkRepo.findByCode.mockResolvedValue({
+                serverId: SERVER_ID,
+                code: 'myserver',
+            });
+            mockSystemMessageService.announceMemberJoin.mockRejectedValue(
+                new Error('mongo down'),
+            );
+
+            const result = await controller.joinServer('myserver', USER_ID);
+
+            expect(result).toEqual({ serverId: SERVER_ID });
+            expect(mockLogger.error).toHaveBeenCalled();
+        });
+
+        it('does not announce a join that failed', async () => {
+            mockInviteRepo.findByCode.mockResolvedValue(null);
+            mockVanityLinkRepo.findByCode.mockResolvedValue({
+                serverId: SERVER_ID,
+                code: 'myserver',
+            });
+            mockServerMemberRepo.create.mockRejectedValue(new Error('boom'));
+
+            await expect(
+                controller.joinServer('myserver', USER_ID),
+            ).rejects.toThrow('boom');
+
+            expect(
+                mockSystemMessageService.announceMemberJoin,
+            ).not.toHaveBeenCalled();
         });
 
         it('rolls back the claimed invite use if member creation fails', async () => {

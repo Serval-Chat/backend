@@ -37,6 +37,9 @@ export interface IServer {
         welcomeChannelIds: string[];
     };
     deletedMessageRetentionMinutes?: number;
+    systemChannelId?: string | null;
+    joinMessagesEnabled?: boolean;
+    leaveMessagesEnabled?: boolean;
     createdAt?: Date;
     updatedAt?: Date;
     deletedAt?: Date;

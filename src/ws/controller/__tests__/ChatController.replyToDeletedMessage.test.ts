@@ -103,4 +103,50 @@ describe('ChatController rejects replying to a deleted message', () => {
 
         expect(messageRepo.create).not.toHaveBeenCalled();
     });
+
+    describe('system messages', () => {
+        const joinMessage = {
+            snowflakeId: DELETED_MESSAGE_ID,
+            senderId: SENDER_ID,
+            receiverId: RECEIVER_ID,
+            type: 'member_join',
+            text: '',
+        };
+
+        beforeEach(() => {
+            messageRepo.findById.mockResolvedValue(joinMessage);
+        });
+
+        it('rejects replying to one', async () => {
+            await expect(
+                chatController.onSendMessageDm(
+                    {
+                        receiverId: RECEIVER_ID,
+                        text: 'hi',
+                        replyToId: DELETED_MESSAGE_ID,
+                    },
+                    makeWsUser(),
+                ),
+            ).rejects.toThrow(/System messages cannot be edited/);
+            expect(messageRepo.create).not.toHaveBeenCalled();
+        });
+
+        it('rejects editing one, even by its subject', async () => {
+            await expect(
+                chatController.onEditMessageDm(
+                    { messageId: DELETED_MESSAGE_ID, text: 'hijacked' } as any,
+                    makeWsUser(),
+                ),
+            ).rejects.toThrow(/System messages cannot be edited/);
+        });
+
+        it('rejects deleting one, even by its subject', async () => {
+            await expect(
+                chatController.onDeleteMessageDm(
+                    { messageId: DELETED_MESSAGE_ID } as any,
+                    makeWsUser(),
+                ),
+            ).rejects.toThrow(/Can only delete your own messages/);
+        });
+    });
 });

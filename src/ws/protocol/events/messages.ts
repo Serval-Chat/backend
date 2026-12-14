@@ -5,6 +5,7 @@ import type { Permissions } from '@/permissions/types';
 import type { IPoll } from '@/models/Message';
 import type { IMessageAttachment } from '@/models/Attachment';
 import type { ReactionData } from '@/di/interfaces/IReactionRepository';
+import type { SystemMessageType } from '@/utils/systemMessages';
 
 // ============================================================================
 // Direct Message Events
@@ -103,6 +104,8 @@ export interface IMessageDm {
     interaction: null;
     senderIsBot: boolean;
     noEmbeds?: boolean;
+    type?: SystemMessageType;
+    variant?: number;
 }
 
 /**
@@ -369,6 +372,10 @@ export interface IMessageServer {
     serverId: string;
     channelId: string;
     senderId: string;
+    type?: SystemMessageType;
+    variant?: number;
+    specialUser?: boolean;
+    referencedMessageId?: string;
     senderUsername: string;
     text: string;
     createdAt: string;

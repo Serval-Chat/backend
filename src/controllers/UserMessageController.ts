@@ -57,6 +57,7 @@ import {
 import { PollVoteRequestDTO } from './dto/poll-vote.request.dto';
 import { BadRequestException } from '@nestjs/common';
 import { embedAttachmentContentForMessages } from '@/utils/attachments';
+import { isSystemMessage } from '@/utils/systemMessages';
 
 interface UnreadCountsResponse {
     counts: Record<string, number>;
@@ -356,7 +357,7 @@ export class UserMessageController {
         }
         assertDefined(message.receiverId, ErrorMessages.MESSAGE.NOT_FOUND);
 
-        if (message.senderId.toString() !== meId) {
+        if (isSystemMessage(message) || message.senderId.toString() !== meId) {
             throw new ForbiddenException(ErrorMessages.AUTH.UNAUTHORIZED);
         }
 
@@ -499,7 +500,7 @@ export class UserMessageController {
         }
         assertDefined(message.receiverId, ErrorMessages.MESSAGE.NOT_FOUND);
 
-        if (message.senderId.toString() !== meId) {
+        if (isSystemMessage(message) || message.senderId.toString() !== meId) {
             throw new ForbiddenException(ErrorMessages.AUTH.UNAUTHORIZED);
         }
 

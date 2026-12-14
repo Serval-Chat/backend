@@ -5,6 +5,10 @@ import mongoose, { Schema } from 'mongoose';
 import type { IEmbed, IEmbedButton } from './Embed';
 import { messageAttachmentSchema, type IMessageAttachment } from './Attachment';
 import type { InteractionValue } from '@/types/interactions';
+import {
+    SYSTEM_MESSAGE_TYPES,
+    type SystemMessageType,
+} from '@/utils/systemMessages';
 
 export interface IPollOption {
     _id?: Types.ObjectId;
@@ -43,6 +47,10 @@ export interface IMessage extends Document {
     snowflakeId: string;
     channelId: string;
     senderId: string;
+    type?: SystemMessageType;
+    variant?: number;
+    specialUser?: boolean;
+    referencedMessageId?: string;
     serverId?: string;
     receiverId?: string;
     text: string;
@@ -79,6 +87,10 @@ export interface IMessage extends Document {
 const messageSchema = new Schema<IMessage>({
     senderId: { type: String, required: true },
     channelId: { type: String, required: true },
+    type: { type: String, enum: SYSTEM_MESSAGE_TYPES, required: false },
+    variant: { type: Number, required: false },
+    specialUser: { type: Boolean, required: false },
+    referencedMessageId: { type: String, required: false },
     serverId: { type: String, required: false },
     receiverId: { type: String, required: false },
     text: { type: String, required: false, default: '' },

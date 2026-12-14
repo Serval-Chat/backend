@@ -47,6 +47,7 @@ import {
     OutgoingFriendRequestResponseDTO,
 } from './dto/friendship.response.dto';
 import { NoBot } from '@/modules/auth/bot.decorator';
+import { SystemMessageService } from '@/services/SystemMessageService';
 
 @ApiTags('Friends')
 @ApiBearerAuth()
@@ -73,6 +74,8 @@ export class FriendshipController {
         private dmUnreadRepo: IDmUnreadRepository,
         @Inject(TYPES.WarningRepository)
         private warningRepo: IWarningRepository,
+        @Inject(TYPES.SystemMessageService)
+        private systemMessageService: SystemMessageService,
     ) {}
 
     private mapUserToFriendPayload(user: unknown): FriendResponseDTO | null {
@@ -579,6 +582,15 @@ export class FriendshipController {
         }
 
         await this.friendshipRepo.acceptRequest(id);
+
+        await this.systemMessageService
+            .announceFriendAccepted(meId, fromId.toString())
+            .catch((err: unknown) => {
+                this.logger.error(
+                    'Failed to send friend accepted message',
+                    (err as Error).stack,
+                );
+            });
 
         return {
             message: 'friend request accepted',

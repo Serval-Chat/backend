@@ -326,7 +326,11 @@ export class ServerController {
             roles: [],
         });
 
-        return { server, channel };
+        const withSystemChannel = await this.serverRepo.update(server.id, {
+            systemChannelId: channel.snowflakeId,
+        });
+
+        return { server: withSystemChannel ?? server, channel };
     }
 
     @Get('unread')
@@ -741,6 +745,32 @@ export class ServerController {
         if (body.tags !== undefined)
             updates.tags = normalizeDiscoveryTags(body.tags);
 
+        if (body.joinMessagesEnabled !== undefined)
+            updates.joinMessagesEnabled = body.joinMessagesEnabled;
+        if (body.leaveMessagesEnabled !== undefined)
+            updates.leaveMessagesEnabled = body.leaveMessagesEnabled;
+
+        if (body.systemChannelId !== undefined) {
+            if (body.systemChannelId === null || body.systemChannelId === '') {
+                updates.systemChannelId = null;
+            } else {
+                const channel = await this.channelRepo.findByIdAndServer(
+                    body.systemChannelId,
+                    serverId,
+                );
+                if (channel === null) {
+                    throw new ApiError(400, 'System channel is not in server');
+                }
+                if (channel.type !== 'text') {
+                    throw new ApiError(
+                        400,
+                        'System channel must be a text channel',
+                    );
+                }
+                updates.systemChannelId = body.systemChannelId;
+            }
+        }
+
         if (body.defaultRoleId !== undefined) {
             const roleId = body.defaultRoleId;
             if (roleId !== null && roleId !== '') {
@@ -832,6 +862,36 @@ export class ServerController {
                     field: 'discoveryEnabled',
                     before: existingServer.discoveryEnabled ?? false,
                     after: body.discoveryEnabled,
+                });
+            if (
+                body.systemChannelId !== undefined &&
+                updates.systemChannelId !==
+                    (existingServer.systemChannelId ?? null)
+            )
+                changes.push({
+                    field: 'systemChannelId',
+                    before: existingServer.systemChannelId ?? null,
+                    after: updates.systemChannelId,
+                });
+            if (
+                body.joinMessagesEnabled !== undefined &&
+                body.joinMessagesEnabled !==
+                    (existingServer.joinMessagesEnabled ?? true)
+            )
+                changes.push({
+                    field: 'joinMessagesEnabled',
+                    before: existingServer.joinMessagesEnabled ?? true,
+                    after: body.joinMessagesEnabled,
+                });
+            if (
+                body.leaveMessagesEnabled !== undefined &&
+                body.leaveMessagesEnabled !==
+                    (existingServer.leaveMessagesEnabled ?? true)
+            )
+                changes.push({
+                    field: 'leaveMessagesEnabled',
+                    before: existingServer.leaveMessagesEnabled ?? true,
+                    after: body.leaveMessagesEnabled,
                 });
             if (
                 body.deletedMessageRetentionMinutes !== undefined &&

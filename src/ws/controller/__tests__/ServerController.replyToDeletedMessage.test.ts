@@ -92,7 +92,7 @@ function buildController() {
     );
     (controller as any).wsServer = wsServer;
 
-    return { controller, messageRepo };
+    return { controller, messageRepo, permissionService };
 }
 
 describe('ServerController rejects replying to a deleted message', () => {
@@ -112,5 +112,61 @@ describe('ServerController rejects replying to a deleted message', () => {
         ).rejects.toThrow();
 
         expect(messageRepo.create).not.toHaveBeenCalled();
+    });
+});
+
+describe('ServerController treats system messages as immutable', () => {
+    const SYSTEM_MESSAGE_ID = '0254710804526399492';
+    const joinMessage = {
+        snowflakeId: SYSTEM_MESSAGE_ID,
+        serverId: SERVER,
+        channelId: CHANNEL,
+        senderId: USER,
+        type: 'member_join',
+        text: '',
+    };
+
+    it('rejects replying to a join message', async () => {
+        const { controller, messageRepo } = buildController();
+        messageRepo.findById.mockResolvedValue(joinMessage);
+
+        await expect(
+            controller.onSendMessageServer(
+                {
+                    serverId: SERVER,
+                    channelId: CHANNEL,
+                    text: 'welcome!',
+                    replyToId: SYSTEM_MESSAGE_ID,
+                },
+                makeWsUser(),
+            ),
+        ).rejects.toThrow(/System messages cannot be edited/);
+        expect(messageRepo.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects the joined member editing their join message', async () => {
+        const { controller, messageRepo } = buildController();
+        messageRepo.findById.mockResolvedValue(joinMessage);
+
+        await expect(
+            controller.onEditMessageServer(
+                { messageId: SYSTEM_MESSAGE_ID, text: 'hijacked' },
+                makeWsUser(),
+            ),
+        ).rejects.toThrow(/System messages cannot be edited/);
+    });
+
+    it('does not count the joined member as the author for deletion', async () => {
+        const { controller, messageRepo, permissionService } =
+            buildController();
+        messageRepo.findById.mockResolvedValue(joinMessage);
+        permissionService.hasChannelPermission.mockResolvedValue(false);
+
+        await expect(
+            controller.onDeleteMessageServer(
+                { serverId: SERVER, messageId: SYSTEM_MESSAGE_ID },
+                makeWsUser(),
+            ),
+        ).rejects.toThrow(/No permission to delete/);
     });
 });

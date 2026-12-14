@@ -44,6 +44,10 @@ describe('FriendshipController', () => {
         hasUnacknowledged: jest.fn().mockResolvedValue(false),
     };
 
+    const mockSystemMessageService = {
+        announceFriendAccepted: jest.fn().mockResolvedValue(null),
+    };
+
     let controller: FriendshipController;
 
     beforeEach(() => {
@@ -58,7 +62,45 @@ describe('FriendshipController', () => {
             mockPingService as never,
             mockDmUnreadRepo as never,
             mockWarningRepo as never,
+            mockSystemMessageService as never,
         );
+    });
+
+    describe('acceptFriendRequest', () => {
+        const requesterId = friendId.toHexString();
+
+        beforeEach(() => {
+            mockFriendshipRepo.findRequestById.mockResolvedValue({
+                fromId: requesterId,
+                toId: meId.toHexString(),
+                status: 'pending',
+            });
+            mockUserRepo.findById.mockImplementation(async (id: string) => ({
+                _id: id,
+                username: id === requesterId ? 'bob' : 'me',
+            }));
+        });
+
+        it('posts a friend_accepted note into the DM', async () => {
+            await controller.acceptFriendRequest('req1', req);
+
+            expect(
+                mockSystemMessageService.announceFriendAccepted,
+            ).toHaveBeenCalledWith(meId.toHexString(), requesterId);
+        });
+
+        it('still accepts when the note fails', async () => {
+            mockSystemMessageService.announceFriendAccepted.mockRejectedValueOnce(
+                new Error('boom'),
+            );
+
+            await expect(
+                controller.acceptFriendRequest('req1', req),
+            ).resolves.toMatchObject({ message: 'friend request accepted' });
+            expect(mockFriendshipRepo.acceptRequest).toHaveBeenCalledWith(
+                'req1',
+            );
+        });
     });
 
     describe('removeFriend', () => {

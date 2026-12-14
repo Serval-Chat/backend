@@ -49,6 +49,8 @@ import type { IWarningRepository } from '@/di/interfaces/IWarningRepository';
 import { assertWsNotWarned } from '@/utils/warning';
 import { ApiError } from '@/utils/ApiError';
 import { assertDefined } from '@/utils/typeGuards';
+import { isSystemMessage } from '@/utils/systemMessages';
+import { ErrorMessages } from '@/constants/errorMessages';
 
 /**
  * Controller for handling direct message events
@@ -138,6 +140,12 @@ export class ChatController {
             repliedToMessage = await this.messageRepo.findById(replyToId);
             if (repliedToMessage === null) {
                 throw new ApiError(404, 'Message not found');
+            }
+            if (isSystemMessage(repliedToMessage)) {
+                throw new ApiError(
+                    400,
+                    ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+                );
             }
         }
 
@@ -354,6 +362,12 @@ export class ChatController {
         if (message.senderId.toString() !== userId) {
             throw new ApiError(403, 'Can only edit your own messages');
         }
+        if (isSystemMessage(message)) {
+            throw new ApiError(
+                400,
+                ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+            );
+        }
         assertDefined(message.receiverId, 'Message not found');
 
         const updated = await this.messageRepo.update(messageId, text);
@@ -429,7 +443,10 @@ export class ChatController {
             throw new ApiError(404, 'Message not found');
         }
 
-        if (message.senderId.toString() !== userId) {
+        if (
+            isSystemMessage(message) ||
+            message.senderId.toString() !== userId
+        ) {
             throw new ApiError(403, 'Can only delete your own messages');
         }
         assertDefined(message.receiverId, 'Message not found');

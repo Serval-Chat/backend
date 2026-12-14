@@ -83,6 +83,7 @@ import {
     SelfRolesRequestDTO,
 } from './dto/server.request.dto';
 import type { IBotRepository } from '@/di/interfaces/IBotRepository';
+import { SystemMessageService } from '@/services/SystemMessageService';
 
 @Controller('api/v1/servers/:serverId')
 @ApiTags('Server Members')
@@ -120,6 +121,8 @@ export class ServerMemberController {
         private categoryRepo?: ICategoryRepository,
         @Inject(TYPES.MessageRepository)
         private messageRepo?: IMessageRepository,
+        @Inject(TYPES.SystemMessageService)
+        private systemMessageService?: SystemMessageService,
     ) {}
 
     private async requireMember(
@@ -590,7 +593,7 @@ export class ServerMemberController {
             );
         }
 
-        await this.serverMemberRepo.remove(serverId, userId);
+        const wasMember = await this.serverMemberRepo.remove(serverId, userId);
         await this.cleanupManagedRole(serverId, userId);
         this.permissionService.invalidateCache(serverId);
 
@@ -615,6 +618,17 @@ export class ServerMemberController {
             targetType: 'user',
             targetUserId: userId,
         });
+
+        if (wasMember) {
+            await this.systemMessageService
+                ?.announceMemberLeave(serverId, userId)
+                .catch((err: unknown) => {
+                    this.logger.error(
+                        'Failed to send member leave message',
+                        err,
+                    );
+                });
+        }
 
         return { message: 'Left server' };
     }

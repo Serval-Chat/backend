@@ -16,6 +16,10 @@ describe('ServerMessageController Manual Instance', () => {
         updateChannelMessageFlags: jest.Mock;
     };
 
+    const mockSystemMessageService = {
+        announcePin: jest.fn().mockResolvedValue(null),
+    };
+
     const mockServerMessageRepo = {
         findByChannelId: jest.fn(),
         create: jest.fn(),
@@ -135,6 +139,7 @@ describe('ServerMessageController Manual Instance', () => {
                 }),
             } as never,
             mockSearchService as never,
+            mockSystemMessageService as never,
         );
     });
 
@@ -372,6 +377,66 @@ describe('ServerMessageController Manual Instance', () => {
             ).not.toHaveBeenCalled();
         });
 
+        it.each([
+            ['pinning posts a message_pinned note', false, true],
+            ['unpinning posts nothing', true, false],
+        ])('%s', async (_label, wasPinned, announces) => {
+            const message = makeMessage({
+                snowflakeId: VALID_MESSAGE_ID,
+                isPinned: wasPinned,
+            });
+            (mockServerMessageRepo.findById as jest.Mock).mockResolvedValue(
+                message,
+            );
+            (
+                mockServerMessageRepo.updateMessage as jest.Mock
+            ).mockResolvedValue({ ...message, isPinned: !wasPinned });
+
+            await controller.togglePin(
+                VALID_SERVER_ID,
+                VALID_CHANNEL_ID,
+                VALID_MESSAGE_ID,
+                VALID_USER_ID,
+            );
+
+            if (announces) {
+                expect(
+                    mockSystemMessageService.announcePin,
+                ).toHaveBeenCalledWith({
+                    serverId: VALID_SERVER_ID,
+                    channelId: VALID_CHANNEL_ID,
+                    actorId: VALID_USER_ID,
+                    pinnedMessageId: VALID_MESSAGE_ID,
+                });
+            } else {
+                expect(
+                    mockSystemMessageService.announcePin,
+                ).not.toHaveBeenCalled();
+            }
+        });
+
+        it('still pins when the announcement fails', async () => {
+            const message = makeMessage({ snowflakeId: VALID_MESSAGE_ID });
+            (mockServerMessageRepo.findById as jest.Mock).mockResolvedValue(
+                message,
+            );
+            (
+                mockServerMessageRepo.updateMessage as jest.Mock
+            ).mockResolvedValue({ ...message, isPinned: true });
+            mockSystemMessageService.announcePin.mockRejectedValueOnce(
+                new Error('boom'),
+            );
+
+            await expect(
+                controller.togglePin(
+                    VALID_SERVER_ID,
+                    VALID_CHANNEL_ID,
+                    VALID_MESSAGE_ID,
+                    VALID_USER_ID,
+                ),
+            ).resolves.toMatchObject({ isPinned: true });
+        });
+
         it('toggleSticky sends a partial flag update instead of a full reindex', async () => {
             const message = makeMessage();
             (mockServerMessageRepo.findById as jest.Mock).mockResolvedValue(
@@ -397,6 +462,87 @@ describe('ServerMessageController Manual Instance', () => {
             expect(
                 mockSearchService.indexChannelMessage,
             ).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('system messages are immutable', () => {
+        const joinMessage = {
+            _id: new Types.ObjectId(VALID_MESSAGE_ID),
+            snowflakeId: VALID_MESSAGE_ID,
+            channelId: VALID_CHANNEL_ID,
+            senderId: VALID_USER_ID,
+            type: 'member_join',
+            text: '',
+            isPinned: false,
+            isSticky: false,
+        };
+
+        beforeEach(() => {
+            (mockServerMessageRepo.findById as jest.Mock).mockResolvedValue(
+                joinMessage,
+            );
+        });
+
+        it('rejects editing a join message even by the member it is about', async () => {
+            await expect(
+                controller.editMessage(
+                    VALID_SERVER_ID,
+                    VALID_CHANNEL_ID,
+                    VALID_MESSAGE_ID,
+                    VALID_USER_ID,
+                    false,
+                    { content: 'hijacked' } as any,
+                ),
+            ).rejects.toThrow(/System messages cannot be edited/);
+        });
+
+        it('rejects pinning and stickying a join message', async () => {
+            await expect(
+                controller.togglePin(
+                    VALID_SERVER_ID,
+                    VALID_CHANNEL_ID,
+                    VALID_MESSAGE_ID,
+                    VALID_USER_ID,
+                ),
+            ).rejects.toThrow(/System messages cannot be edited/);
+            await expect(
+                controller.toggleSticky(
+                    VALID_SERVER_ID,
+                    VALID_CHANNEL_ID,
+                    VALID_MESSAGE_ID,
+                    VALID_USER_ID,
+                ),
+            ).rejects.toThrow(/System messages cannot be edited/);
+            expect(mockServerMessageRepo.updateMessage).not.toHaveBeenCalled();
+        });
+
+        it('does not let the joined member delete it without moderation permissions', async () => {
+            (
+                mockPermissionService.hasChannelPermission as jest.Mock
+            ).mockResolvedValue(false);
+
+            await expect(
+                controller.deleteMessage(
+                    VALID_SERVER_ID,
+                    VALID_CHANNEL_ID,
+                    VALID_MESSAGE_ID,
+                    VALID_USER_ID,
+                ),
+            ).rejects.toThrow(/No permission to delete/);
+        });
+
+        it('rejects replying to a join message', async () => {
+            await expect(
+                controller.sendMessage(
+                    VALID_SERVER_ID,
+                    VALID_CHANNEL_ID,
+                    VALID_USER_ID,
+                    false,
+                    'testuser',
+                    { text: 'welcome!', replyToId: VALID_MESSAGE_ID },
+                ),
+            ).rejects.toThrow(/System messages cannot be edited/);
+            expect(mockServerMessageRepo.create).not.toHaveBeenCalled();
         });
     });
 });

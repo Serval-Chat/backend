@@ -88,6 +88,7 @@ import { assertSlowModeAllows } from '@/utils/slowMode';
 import { extractCustomEmojiIds } from '@/utils/emojiParser';
 import { assertNoUnauthorizedExternalEmoji } from '@/utils/emojiOwnership';
 import { forEachWithConcurrency } from '@/utils/concurrency';
+import { isSystemMessage } from '@/utils/systemMessages';
 
 const MENTION_FANOUT_CONCURRENCY = 16;
 
@@ -772,6 +773,12 @@ export class ServerController {
             if (repliedToMessage === null) {
                 throw new ApiError(404, 'Message not found');
             }
+            if (isSystemMessage(repliedToMessage)) {
+                throw new ApiError(
+                    400,
+                    ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+                );
+            }
         }
 
         await assertNoUnauthorizedExternalEmoji({
@@ -1059,6 +1066,12 @@ export class ServerController {
         if (message.senderId.toString() !== userId) {
             throw new ApiError(403, 'Can only edit your own messages');
         }
+        if (isSystemMessage(message)) {
+            throw new ApiError(
+                400,
+                ErrorMessages.MESSAGE.SYSTEM_MESSAGE_IMMUTABLE,
+            );
+        }
         assertDefined(message.serverId, 'Message not found');
 
         const member = await this.serverMemberRepo.findByServerAndUser(
@@ -1207,7 +1220,8 @@ export class ServerController {
             throw new ApiError(404, 'Message not found');
         }
 
-        const isAuthor = message.senderId.toString() === userId;
+        const isAuthor =
+            !isSystemMessage(message) && message.senderId.toString() === userId;
         const canManage = await this.permissionService.hasChannelPermission(
             serverId,
             userId,

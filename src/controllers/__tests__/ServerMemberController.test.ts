@@ -110,12 +110,16 @@ describe('ServerMemberController', () => {
         softDeleteByAuthorAfter: jest.fn(),
     };
 
+    let mockSystemMessageService: { announceMemberLeave: jest.Mock };
     let controller: ServerMemberController;
 
     beforeEach(() => {
         jest.clearAllMocks();
         mockBotRepo.findByUserId.mockResolvedValue(null);
         mockRoleRepo.findManagedByBot.mockResolvedValue(null);
+        mockSystemMessageService = {
+            announceMemberLeave: jest.fn().mockResolvedValue(null),
+        };
         controller = new ServerMemberController(
             mockServerMemberRepo as any,
             mockServerRepo as any,
@@ -132,6 +136,7 @@ describe('ServerMemberController', () => {
             mockChannelRepo as any,
             mockCategoryRepo as any,
             mockMessageRepo as any,
+            mockSystemMessageService as any,
         );
     });
 
@@ -582,6 +587,49 @@ describe('ServerMemberController', () => {
                 meIdStr,
                 serverIdStr,
             );
+        });
+
+        it('posts a member_leave note when a member leaves', async () => {
+            mockServerRepo.findById.mockResolvedValue({
+                _id: serverId,
+                ownerId: new Types.ObjectId(),
+            });
+            mockServerMemberRepo.remove.mockResolvedValue(true);
+
+            await controller.leaveServer(serverIdStr, meIdStr);
+
+            expect(
+                mockSystemMessageService.announceMemberLeave,
+            ).toHaveBeenCalledWith(serverIdStr, meIdStr);
+        });
+
+        it('posts nothing when the caller was not a member', async () => {
+            mockServerRepo.findById.mockResolvedValue({
+                _id: serverId,
+                ownerId: new Types.ObjectId(),
+            });
+            mockServerMemberRepo.remove.mockResolvedValue(false);
+
+            await controller.leaveServer(serverIdStr, meIdStr);
+
+            expect(
+                mockSystemMessageService.announceMemberLeave,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('still leaves when the note fails', async () => {
+            mockServerRepo.findById.mockResolvedValue({
+                _id: serverId,
+                ownerId: new Types.ObjectId(),
+            });
+            mockServerMemberRepo.remove.mockResolvedValue(true);
+            mockSystemMessageService.announceMemberLeave.mockRejectedValueOnce(
+                new Error('boom'),
+            );
+
+            await expect(
+                controller.leaveServer(serverIdStr, meIdStr),
+            ).resolves.toEqual({ message: 'Left server' });
         });
 
         it("deletes a departing bot's managed role and broadcasts it", async () => {

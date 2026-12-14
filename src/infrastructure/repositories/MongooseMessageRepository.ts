@@ -16,6 +16,7 @@ import type { IMessageAttachment } from '@/models/Attachment';
 import type { InteractionValue } from '@/types/interactions';
 import { isValidSnowflakeId } from '@/utils/snowflake';
 import { createTextPatch } from '@/utils/textPatch';
+import type { SystemMessageType } from '@/utils/systemMessages';
 
 type PopulatedMessageDoc = IMessage & {
     repliedToMessage?: PopulatedMessageDoc;
@@ -426,6 +427,10 @@ export class MongooseMessageRepository implements IMessageRepository {
         data: {
             senderId: string;
             channelId: string;
+            type?: SystemMessageType;
+            variant?: number;
+            specialUser?: boolean;
+            referencedMessageId?: string;
             serverId?: string;
             receiverId?: string;
             text?: string;

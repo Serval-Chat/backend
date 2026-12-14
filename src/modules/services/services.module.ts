@@ -7,6 +7,7 @@ import { GeoIpService } from '@/services/GeoIpService';
 import { VpnDetectionService } from '@/services/VpnDetectionService';
 import { ServerVerificationService } from '@/services/ServerVerificationService';
 import { ServerDiscoveryService } from '@/services/ServerDiscoveryService';
+import { SystemMessageService } from '@/services/SystemMessageService';
 import { RepositoryModule } from '@/modules/repository/repository.module';
 import { InfrastructureModule } from '@/modules/infrastructure/infrastructure.module';
 import { container } from '@/di/container';
@@ -61,6 +62,10 @@ const fromContainer = (token: symbol) => ({
             provide: TYPES.ServerDiscoveryService,
             useClass: ServerDiscoveryService,
         },
+        {
+            provide: TYPES.SystemMessageService,
+            useClass: SystemMessageService,
+        },
         fromContainer(TYPES.MessageSearchService),
         fromContainer(TYPES.ElasticsearchConfig),
         fromContainer(TYPES.ChannelService),
@@ -85,6 +90,7 @@ const fromContainer = (token: symbol) => ({
         TYPES.EmbedService,
         TYPES.ServerVerificationService,
         TYPES.ServerDiscoveryService,
+        TYPES.SystemMessageService,
         TYPES.MessageSearchService,
         TYPES.ElasticsearchConfig,
         TYPES.ChannelService,

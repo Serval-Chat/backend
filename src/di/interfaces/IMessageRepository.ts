@@ -4,12 +4,17 @@ import type { IEmbed, IEmbedButton } from '@/models/Embed';
 import type { IMessageAttachment } from '@/models/Attachment';
 import type { InteractionValue } from '@/types/interactions';
 import type { ReactionData } from './IReactionRepository';
+import type { SystemMessageType } from '@/utils/systemMessages';
 
 export interface IMessage {
     _id: Types.ObjectId;
     snowflakeId: string;
     channelId: string;
     senderId: string;
+    type?: SystemMessageType;
+    variant?: number;
+    specialUser?: boolean;
+    referencedMessageId?: string;
     serverId?: string;
     receiverId?: string;
     text: string;
@@ -94,6 +99,10 @@ export interface IMessageRepository {
         data: {
             senderId: string;
             channelId: string;
+            type?: SystemMessageType;
+            variant?: number;
+            specialUser?: boolean;
+            referencedMessageId?: string;
             serverId?: string;
             receiverId?: string;
             text?: string;

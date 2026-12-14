@@ -1,6 +1,6 @@
 import { mongooseIdPlugin } from '@/utils/mongooseId';
 import { snowflakeIdPlugin } from '@/utils/snowflake';
-import type { Document, Model, Types } from 'mongoose';
+import type { Document, Model } from 'mongoose';
 import mongoose, { Schema } from 'mongoose';
 import {
     getPermissionDefault,
@@ -55,6 +55,9 @@ export interface IServer extends Document {
         welcomeChannelIds: string[];
     };
     deletedMessageRetentionMinutes?: number;
+    systemChannelId?: string | null;
+    joinMessagesEnabled?: boolean;
+    leaveMessagesEnabled?: boolean;
     createdAt: Date;
     deletedAt?: Date;
     allTimeHigh?: number;
@@ -242,6 +245,9 @@ const serverSchema = new Schema<IServer>({
     },
     verificationRequested: { type: Boolean, default: false },
     discoveryEnabled: { type: Boolean, default: false },
+    systemChannelId: { type: String, default: null },
+    joinMessagesEnabled: { type: Boolean, default: true },
+    leaveMessagesEnabled: { type: Boolean, default: true },
     onboarding: {
         type: new Schema(
             {

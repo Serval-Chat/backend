@@ -56,6 +56,10 @@ const INSTANCE_NAME =
 const SCRAPER_HOST = process.env.SCRAPER_HOST ?? '';
 const SCRAPER_PORT = Number(process.env.SCRAPER_PORT ?? -1);
 const SNOWFLAKE_WORKER_ID = Number(process.env.SNOWFLAKE_WORKER_ID ?? 0);
+const SPECIAL_BADGES = (process.env.SPECIAL_BADGES ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
 
 if (MAILGUN_API_KEY === '')
     console.warn('MAILGUN_API_KEY not set. Password reset will fail.');
@@ -188,6 +192,7 @@ export {
     SCRAPER_HOST,
     SCRAPER_PORT,
     SNOWFLAKE_WORKER_ID,
+    SPECIAL_BADGES,
     CF_TURNSTILE_SECRET,
     MAXMIND_LICENSE_KEY,
     WEBAUTHN_RP_ID,

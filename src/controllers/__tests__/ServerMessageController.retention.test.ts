@@ -70,6 +70,7 @@ const createController = (canSeeDeletedMessages: boolean) => {
         {} as never,
         redisService as never,
         {} as never,
+        { announcePin: jest.fn().mockResolvedValue(null) } as never,
     );
 
     return { controller, messageRepo, serverRepo };

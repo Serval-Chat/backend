@@ -5,6 +5,7 @@ describe('ServerController.createServer', () => {
 
     const mockServerRepo = {
         create: jest.fn(),
+        update: jest.fn(),
     };
     const mockServerMemberRepo = {
         create: jest.fn(),
@@ -71,7 +72,17 @@ describe('ServerController.createServer', () => {
             name: 'Test Server',
         });
         mockRoleRepo.create.mockResolvedValue({});
-        mockChannelRepo.create.mockResolvedValue({ id: 'channel1' });
+        mockChannelRepo.create.mockResolvedValue({
+            id: 'channel1',
+            snowflakeId: 'channel1',
+        });
+        mockServerRepo.update.mockImplementation(
+            async (id: string, updates: Record<string, unknown>) => ({
+                id,
+                name: 'Test Server',
+                ...updates,
+            }),
+        );
         mockServerMemberRepo.create.mockResolvedValue({});
     });
 
@@ -86,5 +97,18 @@ describe('ServerController.createServer', () => {
 
         const callArgs = mockServerMemberRepo.create.mock.calls[0]?.[0];
         expect(callArgs).not.toHaveProperty('joinedVia');
+    });
+
+    it('makes #general the system channel and returns the updated server', async () => {
+        const result = await controller.createServer(USER_ID, {
+            name: 'Test Server',
+        });
+
+        expect(mockServerRepo.update).toHaveBeenCalledWith('server1', {
+            systemChannelId: 'channel1',
+        });
+        expect(result.server).toEqual(
+            expect.objectContaining({ systemChannelId: 'channel1' }),
+        );
     });
 });

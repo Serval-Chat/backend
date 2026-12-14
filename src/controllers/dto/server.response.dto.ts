@@ -70,6 +70,15 @@ export class ServerResponseDTO {
     @ApiProperty({ required: false })
     public discoveryEnabled?: boolean;
 
+    @ApiProperty({ required: false, nullable: true, type: String })
+    public systemChannelId?: string | null;
+
+    @ApiProperty({ required: false })
+    public joinMessagesEnabled?: boolean;
+
+    @ApiProperty({ required: false })
+    public leaveMessagesEnabled?: boolean;
+
     @ApiProperty({ required: false })
     @IsOptional()
     @IsMongoId()
