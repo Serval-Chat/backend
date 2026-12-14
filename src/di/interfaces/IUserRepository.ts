@@ -143,11 +143,25 @@ export interface FrequentlyUsedEmojiEntry {
     lastUsedAt: Date;
 }
 
+export type ServerOrder = NonNullable<IUser['serverSettings']>['order'];
+
 export interface IUserRepository {
     // Find user by ID (lean)
     findById(id: string): Promise<IUser | null>;
 
     findByIdWithTotpSecrets(id: string): Promise<IUser | null>;
+
+    /**
+     * Puts `serverId` first in the saved server order, removing any stale copy
+     * (top level or inside a folder, dropping a folder that held only that
+     * copy). An empty order is seeded with `seedServerIds` first, so servers
+     * the user never placed keep their spot.
+     */
+    moveServerToTopOfOrder(
+        userId: string,
+        serverId: string,
+        seedServerIds: string[],
+    ): Promise<ServerOrder | null>;
 
     // Find multiple users by IDs
     findByIds(ids: string[]): Promise<IUser[]>;

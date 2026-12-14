@@ -61,6 +61,7 @@ import {
 } from '@/utils/invite';
 import type { IWarningRepository } from '@/di/interfaces/IWarningRepository';
 import { assertHttpNotWarned } from '@/utils/warning';
+import { moveJoinedServerToTop } from '@/utils/serverOrder';
 
 @Controller('api/v1')
 @ApiTags('Server Invites')
@@ -476,6 +477,22 @@ export class ServerInviteController {
         this.permissionService.invalidateCache(serverId);
 
         this.wsServer.subscribeUserToServer(userId, serverId);
+
+        await moveJoinedServerToTop(
+            {
+                userRepo: this.userRepo,
+                serverMemberRepo: this.serverMemberRepo,
+                serverRepo: this.serverRepo,
+                wsServer: this.wsServer,
+            },
+            userId,
+            serverId,
+        ).catch((err: unknown) => {
+            this.logger.error(
+                'Failed to place joined server in order',
+                (err as Error).stack,
+            );
+        });
 
         const user = await this.userRepo.findById(userId);
         const username =

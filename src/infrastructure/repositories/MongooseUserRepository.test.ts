@@ -241,3 +241,78 @@ describe('MongooseUserRepository bot account helpers', () => {
         expect(stored?.bio).toBe('old');
     });
 });
+
+describe('MongooseUserRepository.moveServerToTopOfOrder', () => {
+    const folder = (id: string, serverIds: string[]) => ({
+        id,
+        name: id,
+        color: '#5865f2',
+        serverIds,
+    });
+
+    test('puts the server first in an existing order', async () => {
+        const user = await createUser({
+            serverSettings: { order: ['a', folder('f', ['b']), 'c'] },
+        });
+
+        const order = await repo.moveServerToTopOfOrder(
+            user.snowflakeId,
+            'new',
+            ['ignored'],
+        );
+
+        expect(order).toEqual(['new', 'a', folder('f', ['b']), 'c']);
+        const found = await repo.findById(user.snowflakeId);
+        expect(found?.serverSettings?.order).toEqual(order);
+    });
+
+    test('seeds an empty order so previously unplaced servers stay below it', async () => {
+        const user = await createUser();
+
+        const order = await repo.moveServerToTopOfOrder(
+            user.snowflakeId,
+            'new',
+            ['a', 'new', 'b'],
+        );
+
+        expect(order).toEqual(['new', 'a', 'b']);
+    });
+
+    test('drops a stale copy left over from an earlier membership', async () => {
+        const user = await createUser({
+            serverSettings: {
+                order: ['a', 'rejoined', folder('f', ['b', 'rejoined'])],
+            },
+        });
+
+        const order = await repo.moveServerToTopOfOrder(
+            user.snowflakeId,
+            'rejoined',
+            [],
+        );
+
+        expect(order).toEqual(['rejoined', 'a', folder('f', ['b'])]);
+    });
+
+    test('drops a folder that only held the stale copy', async () => {
+        const user = await createUser({
+            serverSettings: {
+                order: [folder('only', ['rejoined']), folder('empty', [])],
+            },
+        });
+
+        const order = await repo.moveServerToTopOfOrder(
+            user.snowflakeId,
+            'rejoined',
+            [],
+        );
+
+        expect(order).toEqual(['rejoined', folder('empty', [])]);
+    });
+
+    test('returns null for an unknown user', async () => {
+        await expect(
+            repo.moveServerToTopOfOrder('1234567890123456789', 'x', []),
+        ).resolves.toBeNull();
+    });
+});

@@ -89,6 +89,7 @@ import {
     normalizeDiscoveryTags,
 } from '@/services/ServerDiscoveryService';
 import { sanitizeDeletedMessageRetentionMinutes } from '@/utils/deletedMessageRetention';
+import { findUserServers, moveJoinedServerToTop } from '@/utils/serverOrder';
 
 @Controller('api/v1/servers')
 @ApiTags('Servers')
@@ -233,9 +234,11 @@ export class ServerController {
     public async getServers(
         @CurrentUser('id') userId: string,
     ): Promise<IServer[]> {
-        const memberships = await this.serverMemberRepo.findByUserId(userId);
-        const serverIds = memberships.map((m) => m.serverId);
-        const servers = await this.serverRepo.findByIds(serverIds);
+        const servers = await findUserServers(
+            this.serverMemberRepo,
+            this.serverRepo,
+            userId,
+        );
 
         return await Promise.all(
             servers.map(async (server) => {
@@ -324,6 +327,22 @@ export class ServerController {
             serverId: server.id,
             userId: userId,
             roles: [],
+        });
+
+        await moveJoinedServerToTop(
+            {
+                userRepo: this.userRepo,
+                serverMemberRepo: this.serverMemberRepo,
+                serverRepo: this.serverRepo,
+                wsServer: this.wsServer,
+            },
+            userId,
+            server.id,
+        ).catch((err: unknown) => {
+            this.logger.error(
+                'Failed to place created server in order',
+                (err as Error).stack,
+            );
         });
 
         const withSystemChannel = await this.serverRepo.update(server.id, {

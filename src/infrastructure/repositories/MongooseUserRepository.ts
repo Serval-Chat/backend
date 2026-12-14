@@ -1,6 +1,7 @@
 import type { QueryFilter } from 'mongoose';
 import {
     IUserRepository,
+    ServerOrder,
     IUser,
     CreateUserDTO,
     FrequentlyUsedEmojiEntry,
@@ -123,6 +124,95 @@ export class MongooseUserRepository implements IUserRepository {
                 })
                 .lean(),
         );
+    }
+
+    public async moveServerToTopOfOrder(
+        userId: string,
+        serverId: string,
+        seedServerIds: string[],
+    ): Promise<ServerOrder | null> {
+        const saved = { $ifNull: ['$serverSettings.order', []] };
+        const base = {
+            $cond: [
+                { $eq: [{ $size: saved }, 0] },
+                { $literal: seedServerIds },
+                saved,
+            ],
+        };
+        const withoutServer = {
+            $map: {
+                input: {
+                    $filter: {
+                        input: base,
+                        cond: {
+                            $and: [
+                                { $ne: ['$$this', { $literal: serverId }] },
+                                {
+                                    $ne: [
+                                        '$$this.serverIds',
+                                        { $literal: [serverId] },
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                },
+                in: {
+                    $cond: [
+                        { $eq: [{ $type: '$$this' }, 'object'] },
+                        {
+                            $mergeObjects: [
+                                '$$this',
+                                {
+                                    serverIds: {
+                                        $filter: {
+                                            input: {
+                                                $ifNull: [
+                                                    '$$this.serverIds',
+                                                    [],
+                                                ],
+                                            },
+                                            as: 'id',
+                                            cond: {
+                                                $ne: [
+                                                    '$$id',
+                                                    { $literal: serverId },
+                                                ],
+                                            },
+                                        },
+                                    },
+                                },
+                            ],
+                        },
+                        '$$this',
+                    ],
+                },
+            },
+        };
+
+        const user = await this.userModel
+            .findOneAndUpdate(
+                { snowflakeId: userId },
+                [
+                    {
+                        $set: {
+                            'serverSettings.order': {
+                                $concatArrays: [
+                                    [{ $literal: serverId }],
+                                    withoutServer,
+                                ],
+                            },
+                        },
+                    },
+                ],
+                {
+                    returnDocument: 'after',
+                    updatePipeline: true,
+                    projection: { serverSettings: 1 },
+                },
+            )
+            .lean();
+        return user?.serverSettings?.order ?? null;
     }
 
     public async delete(id: string): Promise<boolean> {
