@@ -75,6 +75,12 @@ export class BadgeResponseDTO {
     @ApiProperty({ enum: BADGE_ICONS })
     public icon!: BadgeIcon;
 
+    @ApiPropertyOptional({
+        description:
+            'Custom icon filename, served at /api/v1/badges/icon/{iconImage}; overrides `icon` when set',
+    })
+    public iconImage?: string;
+
     @ApiProperty()
     public color!: string;
 

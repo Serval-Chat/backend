@@ -13,9 +13,20 @@ export interface Badge {
     name: string;
     description: string;
     icon: string;
+    iconImage?: string;
     color: string;
     createdAt: Date;
 }
+
+export const toPublicBadge = (badge: Badge): Badge => ({
+    id: badge.id,
+    name: badge.name,
+    description: badge.description,
+    icon: badge.icon,
+    iconImage: badge.iconImage,
+    color: badge.color,
+    createdAt: badge.createdAt,
+});
 
 export interface ServerFolder {
     id: string;

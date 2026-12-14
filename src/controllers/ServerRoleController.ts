@@ -58,13 +58,14 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { imageFileFilter, imageUploadLimits, storage } from '@/config/multer';
 import {
-    processAndSaveImage,
-    ImagePresets,
-    getImageMetadata,
-} from '@/utils/imageProcessing';
+    InvalidIconUploadError,
+    iconsDir,
+    removeIconFile,
+    saveIconUpload,
+} from '@/utils/iconUpload';
+import { ImagePresets } from '@/utils/imageProcessing';
 import path from 'path';
 import fs from 'fs';
-import { randomBytes } from 'crypto';
 import type { Response } from 'express';
 import { ApiError } from '@/utils/ApiError';
 @Controller('api/v1/servers/:serverId/roles')
@@ -664,53 +665,17 @@ export class ServerRoleController {
             throw new BadRequestException('No file uploaded');
         }
 
-        // max 1MB for icon
-        if (icon.size > 1024 * 1024) {
-            if (icon.path !== '') fs.unlinkSync(icon.path);
-            throw new BadRequestException('File size too large. Max 1MB.');
-        }
-
-        // Validate image
+        let filename: string;
         try {
-            const metadata = await getImageMetadata(icon.path);
-            if (!metadata.width || !metadata.height) {
-                throw new Error('Invalid image');
-            }
-        } catch {
-            if (icon.path !== '' && fs.existsSync(icon.path) === true)
-                fs.unlinkSync(icon.path);
-            throw new BadRequestException('Invalid image file');
-        }
-
-        const iconsDir = path.join(process.cwd(), 'uploads', 'role-icons');
-        if (fs.existsSync(iconsDir) === false) {
-            fs.mkdirSync(iconsDir, { recursive: true });
-        }
-
-        // Remove old icon if exists
-        if (role.icon !== undefined && role.icon !== '') {
-            const oldPath = path.join(iconsDir, role.icon);
-            if (fs.existsSync(oldPath)) {
-                fs.unlinkSync(oldPath);
-            }
-        }
-
-        const filename = `${randomBytes(16).toString('hex')}.webp`;
-        const targetPath = path.join(iconsDir, filename);
-
-        try {
-            await processAndSaveImage(
-                icon.path,
-                targetPath,
+            filename = await saveIconUpload(
+                icon,
+                iconsDir('role-icons'),
                 ImagePresets.roleIcon(),
             );
-
-            // Delete temp upload
-            if (fs.existsSync(icon.path)) {
-                fs.unlinkSync(icon.path);
-            }
         } catch (err) {
-            if (fs.existsSync(icon.path)) fs.unlinkSync(icon.path);
+            if (err instanceof InvalidIconUploadError) {
+                throw new BadRequestException(err.message);
+            }
             this.logger.error('Failed to process role icon', err);
             throw new ApiError(500, 'Failed to process role icon');
         }
@@ -719,8 +684,10 @@ export class ServerRoleController {
             icon: filename,
         });
         if (updatedRole === null) {
+            await removeIconFile(iconsDir('role-icons'), filename);
             throw new NotFoundException(ErrorMessages.ROLE.NOT_FOUND);
         }
+        await removeIconFile(iconsDir('role-icons'), role.icon);
 
         this.wsServer.broadcastToServer(serverId, {
             type: 'role_updated',

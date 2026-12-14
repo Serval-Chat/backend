@@ -1,6 +1,7 @@
 import { injectable } from 'inversify';
 import { Badge, type IBadge } from '@/models/Badge';
 import type {
+    BadgeChanges,
     BadgeData,
     IBadgeRepository,
 } from '@/di/interfaces/IBadgeRepository';
@@ -32,7 +33,7 @@ export class MongooseBadgeRepository implements IBadgeRepository {
 
     public async update(
         id: string,
-        changes: Partial<Omit<BadgeData, 'id'>>,
+        changes: BadgeChanges,
     ): Promise<IBadge | null> {
         const badge = await Badge.findOne(byIdOrSnowflake(id));
         if (badge === null) return null;
@@ -42,6 +43,8 @@ export class MongooseBadgeRepository implements IBadgeRepository {
             badge.description = changes.description;
         if (changes.icon !== undefined) badge.icon = changes.icon;
         if (changes.color !== undefined) badge.color = changes.color;
+        if (changes.iconImage !== undefined)
+            badge.iconImage = changes.iconImage ?? undefined;
 
         await badge.save();
         return badge.toObject();

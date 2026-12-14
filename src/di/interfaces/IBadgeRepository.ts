@@ -5,14 +5,15 @@ export type BadgeData = Pick<
     'id' | 'name' | 'description' | 'icon' | 'color'
 >;
 
+export type BadgeChanges = Partial<Omit<BadgeData, 'id'>> & {
+    iconImage?: string | null;
+};
+
 export interface IBadgeRepository {
     findAll(): Promise<IBadge[]>;
     findByIdOrSnowflake(id: string): Promise<IBadge | null>;
     findByIdsOrSnowflakes(ids: string[]): Promise<IBadge[]>;
     create(data: BadgeData): Promise<IBadge>;
-    update(
-        id: string,
-        changes: Partial<Omit<BadgeData, 'id'>>,
-    ): Promise<IBadge | null>;
+    update(id: string, changes: BadgeChanges): Promise<IBadge | null>;
     deleteByIdOrSnowflake(id: string): Promise<void>;
 }

@@ -9,6 +9,7 @@ import { UserConnection } from '@/models/UserConnection';
 import type { PresenceStatus } from '@/types/presence';
 import logger from '@/utils/logger';
 import { resolveSerializedCustomStatus } from '@/utils/status';
+import { toPublicBadge } from '@/utils/user';
 
 const reportSnapshotDirectory = (): string =>
     path.join(process.cwd(), 'uploads', 'report-snapshots');
@@ -114,14 +115,7 @@ export async function createReportUserProfileSnapshot(
             })
                 .lean()
                 .exec();
-            snapshot.badges = badges.map((badge) => ({
-                id: badge.id,
-                name: badge.name,
-                description: badge.description,
-                icon: badge.icon,
-                color: badge.color,
-                createdAt: badge.createdAt,
-            }));
+            snapshot.badges = badges.map(toPublicBadge);
         } catch (error) {
             logger.warn('Failed to snapshot report profile badges', { error });
         }

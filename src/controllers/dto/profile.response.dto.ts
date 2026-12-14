@@ -21,6 +21,9 @@ export class BadgeResponseDTO {
     @ApiProperty()
     public icon!: string;
 
+    @ApiPropertyOptional()
+    public iconImage?: string;
+
     @ApiProperty()
     public color!: string;
 

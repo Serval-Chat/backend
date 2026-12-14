@@ -37,16 +37,16 @@ export const BADGE_ICONS = [
 
 export type BadgeIcon = (typeof BADGE_ICONS)[number];
 
-// Badge interface
-//
-// Represents a decorative badge that can be awarded to users (e.g., 'Bug Hunter')
 export interface IBadge extends Document {
     _id: Types.ObjectId;
-    id: string; // Unique identifier
-    name: string; // Display name
-    description: string; // Hover tooltip description
-    icon: BadgeIcon; // Icon name
-    color: string; // Badge color theme
+    id: string;
+    name: string;
+    description: string;
+    // fallback
+    icon: BadgeIcon;
+    iconImage?: string;
+    // legacy
+    color: string;
     snowflakeId?: string;
     createdAt: Date;
 }
@@ -56,11 +56,11 @@ const badgeSchema = new Schema<IBadge>({
     name: { type: String, required: true },
     description: { type: String, required: true },
     icon: { type: String, required: true },
+    iconImage: { type: String, required: false },
     color: { type: String, required: true, default: '#3b82f6' },
     createdAt: { type: Date, default: Date.now },
 });
 
 badgeSchema.plugin(mongooseIdPlugin);
 
-// Badge model
 export const Badge = model<IBadge>('Badge', badgeSchema);

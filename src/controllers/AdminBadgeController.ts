@@ -10,14 +10,21 @@ import {
     Inject,
     NotFoundException,
     ConflictException,
+    BadRequestException,
     HttpCode,
+    UseInterceptors,
+    UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import fs from 'fs';
 import {
     ApiTags,
     ApiOperation,
     ApiResponse,
     ApiOkResponse,
     ApiBearerAuth,
+    ApiBody,
+    ApiConsumes,
 } from '@nestjs/swagger';
 import { TYPES } from '@/di/types';
 import type { IUserRepository } from '@/di/interfaces/IUserRepository';
@@ -32,6 +39,14 @@ import {
     BadgeUserActionResponseDTO,
 } from './dto/admin-badges.dto';
 import type { IBadgeRepository } from '@/di/interfaces/IBadgeRepository';
+import { imageFileFilter, imageUploadLimits, storage } from '@/config/multer';
+import {
+    InvalidIconUploadError,
+    iconsDir,
+    removeIconFile,
+    saveIconUpload,
+} from '@/utils/iconUpload';
+import { ImagePresets } from '@/utils/imageProcessing';
 
 @ApiTags('Admin')
 @ApiBearerAuth()
@@ -89,6 +104,93 @@ export class AdminBadgeController {
         return badge;
     }
 
+    @Post('badges/:badgeId/icon')
+    @Permissions('manageBadges')
+    @HttpCode(200)
+    @UseInterceptors(
+        FileInterceptor('icon', {
+            storage,
+            fileFilter: imageFileFilter,
+            limits: imageUploadLimits,
+        }),
+    )
+    @ApiConsumes('multipart/form-data')
+    @ApiBody({
+        schema: {
+            type: 'object',
+            properties: { icon: { type: 'string', format: 'binary' } },
+        },
+    })
+    @ApiOperation({
+        summary:
+            'Upload a custom badge icon (PNG/JPEG/GIF/WebP, max 1MB; stored as 128x128 WebP)',
+    })
+    @ApiResponse({ status: 200, type: BadgeResponseDTO })
+    @ApiResponse({ status: 400, description: 'Missing or invalid image' })
+    @ApiResponse({ status: 404, description: 'Badge not found' })
+    public async uploadBadgeIcon(
+        @Path('badgeId') badgeId: string,
+        @UploadedFile() icon: Express.Multer.File | undefined,
+    ): Promise<BadgeResponseDTO> {
+        if (icon === undefined) {
+            throw new BadRequestException('No file uploaded');
+        }
+
+        const badge = await this.badgeRepo.findByIdOrSnowflake(badgeId);
+        if (!badge) {
+            await fs.promises.rm(icon.path, { force: true });
+            throw new NotFoundException('Badge not found');
+        }
+
+        let filename: string;
+        try {
+            filename = await saveIconUpload(
+                icon,
+                iconsDir('badge-icons'),
+                ImagePresets.badgeIcon(),
+            );
+        } catch (err) {
+            if (err instanceof InvalidIconUploadError) {
+                throw new BadRequestException(err.message);
+            }
+            throw err;
+        }
+
+        const updated = await this.badgeRepo.update(badgeId, {
+            iconImage: filename,
+        });
+        if (!updated) {
+            await removeIconFile(iconsDir('badge-icons'), filename);
+            throw new NotFoundException('Badge not found');
+        }
+        await removeIconFile(iconsDir('badge-icons'), badge.iconImage);
+        return updated;
+    }
+
+    @Delete('badges/:badgeId/icon')
+    @Permissions('manageBadges')
+    @HttpCode(200)
+    @ApiOperation({ summary: 'Remove a custom badge icon' })
+    @ApiResponse({ status: 200, type: BadgeResponseDTO })
+    @ApiResponse({ status: 404, description: 'Badge not found' })
+    public async deleteBadgeIcon(
+        @Path('badgeId') badgeId: string,
+    ): Promise<BadgeResponseDTO> {
+        const badge = await this.badgeRepo.findByIdOrSnowflake(badgeId);
+        if (!badge) {
+            throw new NotFoundException('Badge not found');
+        }
+
+        const updated = await this.badgeRepo.update(badgeId, {
+            iconImage: null,
+        });
+        if (!updated) {
+            throw new NotFoundException('Badge not found');
+        }
+        await removeIconFile(iconsDir('badge-icons'), badge.iconImage);
+        return updated;
+    }
+
     @Delete('badges/:badgeId')
     @Permissions('manageBadges')
     @HttpCode(200)
@@ -107,6 +209,7 @@ export class AdminBadgeController {
         }
 
         await this.badgeRepo.deleteByIdOrSnowflake(badgeId);
+        await removeIconFile(iconsDir('badge-icons'), badge.iconImage);
         await this.userRepo.removeBadgeFromAllUsers(badge.id);
         if (
             typeof badge.snowflakeId === 'string' &&

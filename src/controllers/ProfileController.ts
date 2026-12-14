@@ -74,7 +74,7 @@ import {
 import { ErrorMessages } from '@/constants/errorMessages';
 import { ApiError } from '@/utils/ApiError';
 import { Permissions } from '@/modules/auth/permissions.decorator';
-import { mapUser } from '@/utils/user';
+import { mapUser, toPublicBadge } from '@/utils/user';
 import { withSoundDefaults } from '@/utils/notificationSounds';
 import {
     resolveSerializedCustomStatus,
@@ -302,14 +302,7 @@ export class ProfileController {
                 const badgeDocs = await this.badgeRepo.findByIdsOrSnowflakes(
                     user.badges,
                 );
-                mapped.badges = badgeDocs.map((doc) => ({
-                    id: doc.id,
-                    name: doc.name,
-                    description: doc.description,
-                    icon: doc.icon,
-                    color: doc.color,
-                    createdAt: doc.createdAt,
-                }));
+                mapped.badges = badgeDocs.map(toPublicBadge);
             } catch (error) {
                 this.logger.error('Error fetching user badges:', error);
             }
@@ -802,14 +795,7 @@ export class ProfileController {
                 },
             );
 
-            const badgeResponse = validBadges.map((badge) => ({
-                id: badge.id,
-                name: badge.name,
-                description: badge.description,
-                icon: badge.icon,
-                color: badge.color,
-                createdAt: badge.createdAt,
-            }));
+            const badgeResponse = validBadges.map(toPublicBadge);
 
             return {
                 message: 'Badges updated successfully',

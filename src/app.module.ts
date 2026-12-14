@@ -20,6 +20,7 @@ import { SessionController } from './controllers/SessionController';
 import { BlockController } from './controllers/BlockController';
 import { AdminController } from './controllers/AdminController';
 import { AdminBadgeController } from './controllers/AdminBadgeController';
+import { BadgeIconController } from './controllers/BadgeIconController';
 import { AdminInviteController } from './controllers/AdminInviteController';
 import { UserPingController } from './controllers/UserPingController';
 import { ExportController } from './controllers/ExportController';
@@ -169,6 +170,7 @@ import {
         BlockController,
         AdminController,
         AdminBadgeController,
+        BadgeIconController,
         AdminInviteController,
         UserPingController,
         UserWarningController,

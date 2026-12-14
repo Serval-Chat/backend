@@ -70,6 +70,16 @@ export const ImagePresets = {
         stripMetadata: true,
     }),
 
+    badgeIcon: (): ImageProcessingOptions => ({
+        width: 128,
+        height: 128,
+        fit: 'contain',
+        format: 'webp',
+        quality: 90,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+        stripMetadata: true,
+    }),
+
     webhookAvatar: (): ImageProcessingOptions => ({
         width: 256,
         height: 256,
