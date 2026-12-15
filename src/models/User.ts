@@ -6,6 +6,7 @@ import bcrypt from 'bcrypt';
 import type { AdminPermissions } from '@/permissions/AdminPermissions';
 import { PRESENCE_STATUSES, type PresenceStatus } from '@/types/presence';
 import { MAX_FREQUENTLY_USED_EMOJIS } from '@/constants/frequentlyUsedEmoji';
+import { VALID_USERNAME_FONTS } from '@/validation/schemas/profile';
 
 export enum MessageAlignment {
     LEFT = 'left',
@@ -158,19 +159,8 @@ export interface IUser extends Document {
     comparePassword(candidate: string): Promise<boolean>;
 }
 
-export const VALID_FONTS = [
-    'default',
-    'Audiowide',
-    'Bebas Neue',
-    'Betania Patmos',
-    'Google Sans Code',
-    'Noto Sans',
-    'Pacifico',
-    'Playpen Sans Deva',
-    'Rampart One',
-    'Roboto',
-    'Workbench',
-];
+const isValidUsernameFont = (font: string): boolean =>
+    (VALID_USERNAME_FONTS as readonly string[]).includes(font);
 
 const schema = new Schema<IUser>(
     {
@@ -185,7 +175,7 @@ const schema = new Schema<IUser>(
         profilePicture: { type: String, required: false },
         usernameFont: {
             type: String,
-            enum: VALID_FONTS,
+            enum: VALID_USERNAME_FONTS,
             required: false,
             default: 'default',
         },
@@ -395,7 +385,7 @@ schema.virtual('displayUsername').get(function () {
 schema.post('init', function (doc) {
     if (
         typeof doc.usernameFont === 'string' &&
-        !VALID_FONTS.includes(doc.usernameFont)
+        !isValidUsernameFont(doc.usernameFont)
     ) {
         doc.usernameFont = 'default';
     }
@@ -404,7 +394,7 @@ schema.post('init', function (doc) {
 schema.pre('validate', function () {
     if (
         typeof this.usernameFont === 'string' &&
-        !VALID_FONTS.includes(this.usernameFont)
+        !isValidUsernameFont(this.usernameFont)
     ) {
         this.usernameFont = 'default';
     }
