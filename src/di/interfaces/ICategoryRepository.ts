@@ -29,6 +29,7 @@ export interface ICategory {
         };
     };
     markdownBlockadeRules?: MarkdownBlockadeRule[];
+    backgroundImage?: string | null;
     createdAt: Date;
 }
 

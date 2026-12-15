@@ -91,6 +91,7 @@ export interface ICategory extends Document {
         [roleId: string]: Permissions;
     };
     markdownBlockadeRules?: MarkdownBlockadeRule[];
+    backgroundImage?: string | null;
     createdAt: Date;
 }
 
@@ -351,6 +352,7 @@ const categorySchema = new Schema<ICategory>({
         ],
         default: [],
     },
+    backgroundImage: { type: String, default: null },
     createdAt: { type: Date, default: Date.now },
 });
 categorySchema.index({ serverId: 1, position: 1 });

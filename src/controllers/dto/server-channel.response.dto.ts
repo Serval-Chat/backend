@@ -118,11 +118,19 @@ export class CategoryResponseDTO {
     @ApiProperty({ required: false, type: () => ChannelPermissionsMapDTO })
     public permissions?: ChannelPermissionsMapDTO;
 
+    @ApiProperty({ required: false, nullable: true, type: String })
+    public backgroundImage?: string | null;
+
     @ApiProperty({ required: false })
     public createdAt?: Date;
 
     @ApiProperty({ required: false })
     public updatedAt?: Date;
+}
+
+export class CategoryBackgroundResponseDTO {
+    @ApiProperty({ nullable: true, type: String })
+    public backgroundImage!: string | null;
 }
 
 export class MessageResponseDTO {

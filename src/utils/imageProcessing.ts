@@ -47,6 +47,16 @@ export const ImagePresets = {
         stripMetadata: true,
     }),
 
+    categoryBackground: (isGif: boolean): ImageProcessingOptions => ({
+        width: 800,
+        height: 800,
+        fit: 'inside',
+        format: isGif ? 'gif' : 'webp',
+        quality: 85,
+        animated: isGif,
+        stripMetadata: true,
+    }),
+
     emoji: (
         isAnimated: boolean,
         format: 'png' | 'webp' | 'gif',

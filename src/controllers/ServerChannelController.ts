@@ -8,14 +8,23 @@ import {
     Param,
     UseGuards,
     Inject,
+    UseInterceptors,
+    UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
     ApiTags,
     ApiOperation,
     ApiResponse,
     ApiOkResponse,
     ApiBearerAuth,
+    ApiConsumes,
+    ApiBody,
 } from '@nestjs/swagger';
+import path from 'path';
+import fs from 'fs';
+import { imageFileFilter, imageUploadLimits, storage } from '@/config/multer';
+import { processAndSaveImage, ImagePresets } from '@/utils/imageProcessing';
 import { TYPES } from '@/di/types';
 import { WsServer } from '@/ws/server';
 import { isValidSnowflakeId } from '@/utils/snowflake';
@@ -59,6 +68,7 @@ import {
     ChannelStatsResponseDTO,
     ChannelResponseDTO,
     CategoryResponseDTO,
+    CategoryBackgroundResponseDTO,
     MessageResponseDTO,
     ReorderResponseDTO,
     PermissionsResponseDTO,
@@ -69,6 +79,12 @@ import {
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 export class ServerChannelController {
+    private readonly UPLOADS_DIR = path.join(
+        process.cwd(),
+        'uploads',
+        'servers',
+    );
+
     public constructor(
         @Inject(TYPES.ChannelRepository)
         private channelRepo: IChannelRepository,
@@ -971,6 +987,158 @@ export class ServerChannelController {
         return category;
     }
 
+    @Post('categories/:categoryId/background')
+    @ApiOperation({ summary: 'Upload category background image' })
+    @ApiConsumes('multipart/form-data')
+    @ApiBody({
+        schema: {
+            type: 'object',
+            properties: {
+                background: { type: 'string', format: 'binary' },
+            },
+        },
+    })
+    @UseInterceptors(
+        FileInterceptor('background', {
+            storage,
+            fileFilter: imageFileFilter,
+            limits: imageUploadLimits,
+        }),
+    )
+    @ApiResponse({ status: 201, type: CategoryBackgroundResponseDTO })
+    @ApiResponse({ status: 400, description: 'Bad Request' })
+    @ApiResponse({ status: 403, description: 'Forbidden' })
+    @ApiResponse({ status: 404, description: 'Category Not Found' })
+    public async uploadCategoryBackground(
+        @Param('serverId') serverId: string,
+        @Param('categoryId') categoryId: string,
+        @CurrentUser('id') userId: string,
+        @UploadedFile() background: Express.Multer.File | undefined,
+    ): Promise<CategoryBackgroundResponseDTO> {
+        try {
+            await this.permissionService.requirePermission(
+                serverId,
+                userId,
+                'manageChannels',
+                new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
+            );
+
+            if (background === undefined) {
+                throw new ApiError(400, ErrorMessages.FILE.NO_FILE_UPLOADED);
+            }
+
+            const existing = await this.categoryRepo.findByIdAndServer(
+                categoryId,
+                serverId,
+            );
+            if (existing === null) {
+                throw new ApiError(
+                    404,
+                    ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND,
+                );
+            }
+
+            const isGif = background.mimetype === 'image/gif';
+            const filename = `${categoryId}-background-${Date.now()}.${isGif ? 'gif' : 'webp'}`;
+            await processAndSaveImage(
+                background.path || background.buffer,
+                path.join(this.UPLOADS_DIR, filename),
+                ImagePresets.categoryBackground(isGif),
+            );
+
+            return await this.setCategoryBackground(
+                serverId,
+                userId,
+                existing,
+                `/api/v1/servers/banner/${filename}`,
+            );
+        } finally {
+            if (
+                background !== undefined &&
+                background.path !== '' &&
+                fs.existsSync(background.path)
+            ) {
+                fs.unlinkSync(background.path);
+            }
+        }
+    }
+
+    @Delete('categories/:categoryId/background')
+    @ApiOperation({ summary: 'Remove category background image' })
+    @ApiOkResponse({ type: CategoryBackgroundResponseDTO })
+    @ApiResponse({ status: 403, description: 'Forbidden' })
+    @ApiResponse({ status: 404, description: 'Category Not Found' })
+    public async removeCategoryBackground(
+        @Param('serverId') serverId: string,
+        @Param('categoryId') categoryId: string,
+        @CurrentUser('id') userId: string,
+    ): Promise<CategoryBackgroundResponseDTO> {
+        await this.permissionService.requirePermission(
+            serverId,
+            userId,
+            'manageChannels',
+            new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
+        );
+
+        const existing = await this.categoryRepo.findByIdAndServer(
+            categoryId,
+            serverId,
+        );
+        if (existing === null) {
+            throw new ApiError(404, ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND);
+        }
+
+        return this.setCategoryBackground(serverId, userId, existing, null);
+    }
+
+    private async setCategoryBackground(
+        serverId: string,
+        userId: string,
+        existing: ICategory,
+        backgroundImage: string | null,
+    ): Promise<CategoryBackgroundResponseDTO> {
+        const category = await this.categoryRepo.update(existing.snowflakeId, {
+            backgroundImage,
+        });
+        if (category === null) {
+            this.deleteCategoryBackgroundFile(backgroundImage);
+            throw new ApiError(404, ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND);
+        }
+        this.deleteCategoryBackgroundFile(existing.backgroundImage);
+
+        this.wsServer.broadcastToServer(serverId, {
+            type: 'category_updated',
+            payload: { serverId, category, senderId: userId },
+        });
+
+        await this.serverAuditLogService.createAndBroadcast({
+            serverId,
+            actorId: userId,
+            actionType: 'edit_category',
+            targetId: existing.snowflakeId,
+            targetType: 'category',
+            changes: [
+                {
+                    field: 'backgroundImage',
+                    before: existing.backgroundImage ?? null,
+                    after: backgroundImage,
+                },
+            ],
+            metadata: {
+                categoryName: existing.name,
+                targetName: existing.name,
+            },
+        });
+
+        return { backgroundImage };
+    }
+
+    private deleteCategoryBackgroundFile(url: string | null | undefined): void {
+        if (url === null || url === undefined || url === '') return;
+        const filepath = path.join(this.UPLOADS_DIR, path.basename(url));
+        fs.promises.unlink(filepath).catch((): void => {});
+    }
+
     @Delete('categories/:categoryId')
     @ApiOperation({ summary: 'Delete category' })
     @ApiOkResponse({
@@ -1000,6 +1168,7 @@ export class ServerChannelController {
         }
 
         await this.categoryRepo.delete(categoryId);
+        this.deleteCategoryBackgroundFile(category.backgroundImage);
 
         // Orphan channels by moving them out of the deleted category
         const channels = await this.channelRepo.findByServerId(serverId);
