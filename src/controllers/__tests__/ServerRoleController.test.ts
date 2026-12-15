@@ -160,6 +160,43 @@ describe('ServerRoleController', () => {
                 mockServerAuditLogService.createAndBroadcast,
             ).not.toHaveBeenCalled();
         });
+
+        it('ignores roles that belong to another server', async () => {
+            const SERVER_ID = '1111111111111111111';
+            const USER_ID = '3333333333333333333';
+            const OWN_ROLE_ID = '4444444444444444444';
+            const FOREIGN_ROLE_ID = '5555555555555555555';
+
+            mockRoleRepo.findEveryoneRole.mockResolvedValue(null);
+            mockRoleRepo.findByServerId.mockResolvedValue([
+                { snowflakeId: OWN_ROLE_ID, name: 'Mod', position: 1 },
+            ]);
+            mockRoleRepo.findById.mockImplementation(async (id: string) =>
+                id === FOREIGN_ROLE_ID
+                    ? { snowflakeId: id, name: 'Admin', position: 1 }
+                    : { snowflakeId: id, name: 'Mod', position: 1 },
+            );
+
+            await controller.reorderRoles(SERVER_ID, USER_ID, {
+                rolePositions: [
+                    { roleId: OWN_ROLE_ID, position: 2 },
+                    { roleId: FOREIGN_ROLE_ID, position: 99 },
+                ],
+            });
+
+            expect(mockRoleRepo.update).toHaveBeenCalledTimes(1);
+            expect(mockRoleRepo.update).toHaveBeenCalledWith(OWN_ROLE_ID, {
+                position: 2,
+            });
+            expect(mockWsServer.broadcastToServer).toHaveBeenCalledWith(
+                SERVER_ID,
+                expect.objectContaining({
+                    payload: expect.objectContaining({
+                        rolePositions: [{ roleId: OWN_ROLE_ID, position: 2 }],
+                    }),
+                }),
+            );
+        });
     });
 
     describe('deleteRole', () => {

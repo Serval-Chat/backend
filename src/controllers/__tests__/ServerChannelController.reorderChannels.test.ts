@@ -64,6 +64,7 @@ describe('ServerChannelController - reorderChannels WS visibility', () => {
         mockChannelRepo.findByServerId.mockResolvedValue([
             {
                 _id: hiddenChannelId,
+                snowflakeId: hiddenChannelId.toHexString(),
                 serverId,
                 name: 'secret-plans',
                 type: 'text',
@@ -114,6 +115,35 @@ describe('ServerChannelController - reorderChannels WS visibility', () => {
                 targetId: hiddenChannelId.toHexString(),
                 permission: 'viewChannels',
             },
+        );
+    });
+
+    it('ignores channels that belong to another server', async () => {
+        const controller = buildController();
+        const foreignChannelId = new Types.ObjectId().toHexString();
+
+        await controller.reorderChannels(
+            serverId.toHexString(),
+            req.user?.id as string,
+            {
+                channelPositions: [
+                    { channelId: hiddenChannelId.toHexString(), position: 1 },
+                    { channelId: foreignChannelId, position: 0 },
+                ],
+            },
+        );
+
+        expect(mockChannelRepo.update).toHaveBeenCalledTimes(1);
+        expect(mockChannelRepo.update).not.toHaveBeenCalledWith(
+            foreignChannelId,
+            expect.anything(),
+        );
+        expect(
+            mockWsServer.broadcastToServerWithPermission,
+        ).not.toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            expect.objectContaining({ targetId: foreignChannelId }),
         );
     });
 });

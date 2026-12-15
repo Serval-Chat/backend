@@ -379,8 +379,12 @@ export class ServerChannelController {
             existingChannels.map((c) => [c.snowflakeId, c]),
         );
 
+        const channelPositions = body.channelPositions.filter(({ channelId }) =>
+            channelMap.has(channelId),
+        );
+
         const changes = [];
-        for (const { channelId, position } of body.channelPositions) {
+        for (const { channelId, position } of channelPositions) {
             const oldChannel = channelMap.get(channelId);
             if (oldChannel !== undefined && oldChannel.position !== position) {
                 changes.push({
@@ -395,7 +399,7 @@ export class ServerChannelController {
         }
 
         await Promise.all(
-            body.channelPositions.map(({ channelId, position }) =>
+            channelPositions.map(({ channelId, position }) =>
                 this.wsServer.broadcastToServerWithPermission(
                     serverId.toString(),
                     {
@@ -863,7 +867,16 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        for (const { categoryId, position } of body.categoryPositions) {
+        const serverCategoryIds = new Set(
+            (await this.categoryRepo.findByServerId(serverId)).map(
+                (c) => c.snowflakeId,
+            ),
+        );
+        const categoryPositions = body.categoryPositions.filter(
+            ({ categoryId }) => serverCategoryIds.has(categoryId),
+        );
+
+        for (const { categoryId, position } of categoryPositions) {
             await this.categoryRepo.update(categoryId, {
                 position,
             });
@@ -873,7 +886,7 @@ export class ServerChannelController {
             type: 'categories_reordered',
             payload: {
                 serverId,
-                categoryPositions: body.categoryPositions,
+                categoryPositions,
                 senderId: userId,
             },
         });
@@ -908,7 +921,10 @@ export class ServerChannelController {
         if (body.markdownBlockadeRules !== undefined)
             updates.markdownBlockadeRules = body.markdownBlockadeRules;
 
-        const existingCategory = await this.categoryRepo.findById(categoryId);
+        const existingCategory = await this.categoryRepo.findByIdAndServer(
+            categoryId,
+            serverId,
+        );
         if (existingCategory === null) {
             throw new ApiError(404, ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND);
         }
@@ -975,7 +991,10 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        const category = await this.categoryRepo.findById(categoryId);
+        const category = await this.categoryRepo.findByIdAndServer(
+            categoryId,
+            serverId,
+        );
         if (category === null) {
             throw new ApiError(404, ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND);
         }
@@ -1042,7 +1061,10 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        const channel = await this.channelRepo.findById(channelId);
+        const channel = await this.channelRepo.findByIdAndServer(
+            channelId,
+            serverId,
+        );
         if (channel === null) {
             throw new ApiError(404, ErrorMessages.CHANNEL.NOT_FOUND);
         }
@@ -1076,7 +1098,10 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        const channel = await this.channelRepo.findById(channelId);
+        const channel = await this.channelRepo.findByIdAndServer(
+            channelId,
+            serverId,
+        );
         if (channel === null) {
             throw new ApiError(404, ErrorMessages.CHANNEL.NOT_FOUND);
         }
@@ -1197,7 +1222,10 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        const category = await this.categoryRepo.findById(categoryId);
+        const category = await this.categoryRepo.findByIdAndServer(
+            categoryId,
+            serverId,
+        );
         if (category === null) {
             throw new ApiError(404, ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND);
         }
@@ -1231,7 +1259,10 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        const category = await this.categoryRepo.findById(categoryId);
+        const category = await this.categoryRepo.findByIdAndServer(
+            categoryId,
+            serverId,
+        );
         if (category === null) {
             throw new ApiError(404, ErrorMessages.CHANNEL.CATEGORY_NOT_FOUND);
         }

@@ -235,6 +235,14 @@ export class ServerRoleController {
             ),
         );
 
+        const oldAllRoles = await this.roleRepo.findByServerId(serverId);
+        const roleMap = new Map(
+            oldAllRoles.map((r) => [r.snowflakeId, r.name]),
+        );
+        const rolePositions = body.rolePositions.filter(({ roleId }) =>
+            roleMap.has(roleId),
+        );
+
         const server = await this.serverRepo.findById(serverId);
         const isOwner = server !== null && String(server.ownerId) === userId;
 
@@ -244,7 +252,7 @@ export class ServerRoleController {
                     serverId,
                     userId,
                 );
-            for (const { roleId, position } of body.rolePositions) {
+            for (const { roleId, position } of rolePositions) {
                 const r = await this.roleRepo.findById(roleId);
                 if (r && currentUserHighest <= r.position) {
                     throw new ForbiddenException(
@@ -264,17 +272,12 @@ export class ServerRoleController {
         const everyoneId =
             everyoneRole !== null ? everyoneRole.snowflakeId : undefined;
 
-        const oldAllRoles = await this.roleRepo.findByServerId(serverId);
-        const roleMap = new Map(
-            oldAllRoles.map((r) => [r.snowflakeId, r.name]),
-        );
-
         const oldOrderedNames = oldAllRoles
             .filter((r) => r.snowflakeId !== everyoneId)
             .sort((a, b) => b.position - a.position)
             .map((r) => r.name);
 
-        for (const { roleId, position } of body.rolePositions) {
+        for (const { roleId, position } of rolePositions) {
             if (
                 everyoneId !== undefined &&
                 everyoneId !== '' &&
@@ -287,7 +290,7 @@ export class ServerRoleController {
         }
         this.permissionService.invalidateCache(serverId);
 
-        const filteredPositions = body.rolePositions.filter(
+        const filteredPositions = rolePositions.filter(
             (rp) => rp.roleId !== everyoneId,
         );
 
@@ -301,7 +304,7 @@ export class ServerRoleController {
                 },
             });
 
-            const orderedNames = [...body.rolePositions]
+            const orderedNames = [...rolePositions]
                 .filter(({ roleId }) => roleId !== everyoneId)
                 .sort((a, b) => b.position - a.position)
                 .map(({ roleId }) => roleMap.get(roleId) ?? 'Unknown');
