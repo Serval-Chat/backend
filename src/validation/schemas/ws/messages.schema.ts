@@ -20,6 +20,7 @@ const MessageAttachmentSchema = z
         width: z.number().positive().optional(),
         height: z.number().positive().optional(),
         spoiler: z.boolean().optional(),
+        aiGenerated: z.boolean().optional(),
     })
     .strict()
     .refine(

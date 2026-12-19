@@ -135,6 +135,11 @@ export class MessageAttachmentResponseDTO {
 
     @ApiPropertyOptional()
     public spoiler?: boolean;
+
+    @ApiPropertyOptional({
+        description: 'Image carries C2PA credentials marking it AI-generated',
+    })
+    public aiGenerated?: boolean;
 }
 
 export class ServerMessageResponseDTO {

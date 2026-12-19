@@ -135,6 +135,10 @@ export class MessageAttachmentDTO {
     @IsBoolean()
     @IsOptional()
     public spoiler?: boolean;
+
+    @IsBoolean()
+    @IsOptional()
+    public aiGenerated?: boolean;
 }
 
 export class SendMessageRequestDTO {

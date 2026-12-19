@@ -5,6 +5,7 @@ module.exports = {
     setupFilesAfterEnv: ['<rootDir>/tests/jest.setup.js'],
     moduleNameMapper: {
         '^@/(.*)$': '<rootDir>/src/$1',
+        '^@contentauth/c2pa-node$': '<rootDir>/tests/c2paNode.cjs',
     },
     moduleFileExtensions: ['js', 'json', 'ts'],
     rootDir: '.',

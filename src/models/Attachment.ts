@@ -12,6 +12,7 @@ export interface IMessageAttachment {
     width?: number;
     height?: number;
     spoiler?: boolean;
+    aiGenerated?: boolean;
     content?: string;
 }
 
@@ -29,6 +30,7 @@ export const messageAttachmentSchema = new Schema<IMessageAttachment>(
         width: { type: Number, required: false },
         height: { type: Number, required: false },
         spoiler: { type: Boolean, required: false },
+        aiGenerated: { type: Boolean, required: false },
     },
     { _id: false },
 );

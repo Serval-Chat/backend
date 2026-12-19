@@ -20,6 +20,7 @@
   "author": "Catflare <catty@example.com>",
   "license": "ISC",
   "dependencies": {
+    "@contentauth/c2pa-node": "^0.12.5",
     "@elastic/elasticsearch": "^9.4.2",
     "@nestjs/common": "^11.1.27",
     "@nestjs/config": "^4.0.4",

@@ -25,6 +25,7 @@ jest.mock('child_process', () => ({
 }));
 
 import type { IMessageAttachment } from '@/models/Attachment';
+import { isAiGeneratedImage } from '@/utils/aiProvenance';
 
 import {
     buildAttachmentMetadata,
@@ -103,6 +104,36 @@ describe('attachment metadata helpers', () => {
         );
         const metadata = await sharp(written).metadata();
         expect(metadata.exif).toBeUndefined();
+    });
+
+    it('flags AI-generated images from C2PA credentials read before metadata is stripped', async () => {
+        const filename = '0123456789abcdef0123-generated.png';
+        createdFiles.push(filename);
+        const storedPath = path.join(uploadsDir, filename);
+        await fsPromises.copyFile(
+            path.join(__dirname, '__fixtures__', 'c2pa', 'c2pa-ai.png'),
+            storedPath,
+        );
+
+        const attachment = await buildAttachmentMetadata(filename);
+
+        expect(attachment.aiGenerated).toBe(true);
+        await expect(isAiGeneratedImage(storedPath, 'image/png')).resolves.toBe(
+            false,
+        );
+    });
+
+    it('does not flag images whose C2PA credentials mark a camera capture', async () => {
+        const filename = '0123456789abcdef0123-camera.png';
+        createdFiles.push(filename);
+        await fsPromises.copyFile(
+            path.join(__dirname, '__fixtures__', 'c2pa', 'c2pa-photo.png'),
+            path.join(uploadsDir, filename),
+        );
+
+        const attachment = await buildAttachmentMetadata(filename);
+
+        expect(attachment).not.toHaveProperty('aiGenerated');
     });
 
     it('sanitizes <script> tags out of uploaded SVGs', async () => {

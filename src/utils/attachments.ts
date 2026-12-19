@@ -13,6 +13,7 @@ import type {
     IMessageAttachment,
     MessageAttachmentType,
 } from '@/models/Attachment';
+import { isAiGeneratedImage } from '@/utils/aiProvenance';
 import { getImageMetadata } from '@/utils/imageProcessing';
 import logger from '@/utils/logger';
 import { sanitizeSvg } from '@/utils/svgSanitizer';
@@ -267,6 +268,10 @@ export async function buildAttachmentMetadata(
             }
 
             if (extension !== 'svg') {
+                // The strip below removes C2PA data.
+                if (await isAiGeneratedImage(filePath, mimeType)) {
+                    attachment.aiGenerated = true;
+                }
                 const stripped = await sharp(filePath).toBuffer();
                 await fsPromises.writeFile(filePath, stripped);
                 stats = await fsPromises.stat(filePath);
