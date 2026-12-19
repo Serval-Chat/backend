@@ -40,6 +40,13 @@ export const VALID_KEYBIND_ACTION_IDS = [
     'debug.notification.example',
     'debug.notification.dm',
     'debug.notification.mention',
+    'debug.send.delay',
+    'debug.send.drop',
+    'video.playPause',
+    'video.seekBack',
+    'video.seekForward',
+    'video.mute',
+    'video.fullscreen',
     'theme.previous',
     'theme.next',
 ] as const;

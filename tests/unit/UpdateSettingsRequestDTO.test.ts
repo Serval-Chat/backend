@@ -12,7 +12,8 @@ describe('UpdateSettingsRequestDTO', () => {
 
     it('should validate Google Font URLs with multiple families', async () => {
         const dto = new UpdateSettingsRequestDTO();
-        dto.customFontUrl = 'https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&family=Open+Sans';
+        dto.customFontUrl =
+            'https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&family=Open+Sans';
 
         const errors = await validate(dto);
         expect(errors.length).toBe(0);
@@ -62,6 +63,22 @@ describe('UpdateSettingsRequestDTO', () => {
             'composer.focus': { code: 'Slash' },
             'debug.theme.next': { code: 'Digit4', alt: true },
             'debug.theme.previous': null,
+        };
+
+        const errors = await validate(dto);
+        expect(errors.length).toBe(0);
+    });
+
+    it('should allow the video and debug send keybinds the client registers', async () => {
+        const dto = new UpdateSettingsRequestDTO();
+        dto.keybinds = {
+            'video.playPause': { code: 'KeyK' },
+            'video.seekBack': { code: 'KeyJ' },
+            'video.seekForward': { code: 'KeyL' },
+            'video.mute': { code: 'KeyM' },
+            'video.fullscreen': null,
+            'debug.send.delay': { code: 'Digit8', alt: true },
+            'debug.send.drop': { code: 'Digit9', alt: true },
         };
 
         const errors = await validate(dto);
