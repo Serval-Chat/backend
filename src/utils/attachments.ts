@@ -150,8 +150,11 @@ export function containsSvgMarkup(sample: Buffer): boolean {
     const head = sample
         .toString('utf8')
         .replace(/^\uFEFF/, '')
-        .slice(0, SVG_SNIFF_BYTES);
+        .slice(0, SVG_SNIFF_BYTES)
+        .trimStart();
 
+    // Raster files can contain SVG text in metadata (e.g. C2PA icons).
+    if (!head.startsWith('<')) return false;
     if (/<svg[\s/>]/i.test(head)) return true;
     return /<\?xml[\s\S]*?<svg[\s/>]/i.test(head);
 }

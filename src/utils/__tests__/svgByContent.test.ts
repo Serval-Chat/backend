@@ -1,5 +1,8 @@
 import { promises as fsPromises } from 'fs';
 import path from 'path';
+import { crc32 } from 'zlib';
+
+import sharp from 'sharp';
 
 import {
     buildAttachmentMetadata,
@@ -10,6 +13,30 @@ import {
 const HOSTILE_SVG =
     '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(document.domain)">' +
     '<script>alert(1)</script></svg>';
+
+// PNG with SVG text in metadata, like a C2PA icon.
+function pngCarryingSvgText(): Buffer {
+    const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+    );
+    const body = Buffer.concat([
+        Buffer.from('tEXt'),
+        Buffer.from('icon\0<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+    ]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(body.length - 4);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    const afterIhdr = 8 + 25;
+    return Buffer.concat([
+        png.subarray(0, afterIhdr),
+        length,
+        body,
+        crc,
+        png.subarray(afterIhdr),
+    ]);
+}
 
 describe('containsSvgMarkup', () => {
     it('recognises svg however it is introduced', () => {
@@ -38,6 +65,10 @@ describe('containsSvgMarkup', () => {
         expect(containsSvgMarkup(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe(
             false,
         );
+    });
+
+    it('does not fire on a raster image carrying svg markup in its metadata', () => {
+        expect(containsSvgMarkup(pngCarryingSvgText())).toBe(false);
     });
 });
 
@@ -111,6 +142,25 @@ describe('svg sanitisation is chosen by content, not by filename', () => {
 
         expect(attachment.mimeType).not.toBe('image/png');
         expect(attachment.type).toBe('image');
+    });
+
+    it('keeps a png carrying svg markup in its metadata intact', async () => {
+        const filename = '0123456789abcdef0123-credentials.png';
+        created.push(filename);
+        await fsPromises.writeFile(
+            path.join(uploadsDir, filename),
+            pngCarryingSvgText(),
+        );
+
+        const attachment = await buildAttachmentMetadata(filename);
+
+        expect(attachment).toMatchObject({
+            mimeType: 'image/png',
+            width: 1,
+            height: 1,
+        });
+        const stored = await sharp(path.join(uploadsDir, filename)).metadata();
+        expect(stored.format).toBe('png');
     });
 
     it('leaves a file that is not svg untouched', async () => {
