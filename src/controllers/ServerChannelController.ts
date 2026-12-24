@@ -771,14 +771,16 @@ export class ServerChannelController {
             new ApiError(403, ErrorMessages.CHANNEL.NO_PERMISSION_MANAGE),
         );
 
-        const channel = await this.channelRepo.findById(channelId);
-        const server = await this.serverRepo.findById(serverId);
+        const channel = await this.channelRepo.findByIdAndServer(
+            channelId,
+            serverId,
+        );
+        if (channel === null) {
+            throw new ApiError(404, ErrorMessages.CHANNEL.NOT_FOUND);
+        }
 
-        if (
-            channel !== null &&
-            server !== null &&
-            channel.serverId?.toString() === serverId
-        ) {
+        const server = await this.serverRepo.findById(serverId);
+        if (server !== null) {
             assertDefined(channel.name, ErrorMessages.CHANNEL.NOT_FOUND);
             await this.exportService.handleChannelDeletion(
                 channelId,
@@ -800,7 +802,7 @@ export class ServerChannelController {
             actionType: 'delete_channel',
             targetId: channelId,
             targetType: 'channel',
-            metadata: { channelName: channel !== null ? channel.name : '' },
+            metadata: { channelName: channel.name },
         });
 
         this.permissionService.invalidateCache(serverId);

@@ -99,8 +99,11 @@ export class ExportService implements OnModuleInit, OnModuleDestroy {
         if (this.cleanupInterval) clearInterval(this.cleanupInterval);
     }
 
-    public async getExportState(channelId: string) {
-        const channel = await this.channelRepo.findById(channelId);
+    public async getExportState(serverId: string, channelId: string) {
+        const channel = await this.channelRepo.findByIdAndServer(
+            channelId,
+            serverId,
+        );
         if (!channel) return 'unknown';
 
         const latestJob =
@@ -131,7 +134,10 @@ export class ExportService implements OnModuleInit, OnModuleDestroy {
         channelId: string,
         userId: string,
     ) {
-        const state = await this.getExportState(channelId);
+        const state = await this.getExportState(serverId, channelId);
+        if (state === 'unknown') {
+            throw new Error(ErrorMessages.CHANNEL.NOT_FOUND);
+        }
         if (typeof state === 'object' && state.state !== 'available') {
             throw new Error('Export not available for this channel');
         }
@@ -179,7 +185,10 @@ export class ExportService implements OnModuleInit, OnModuleDestroy {
             status: 'in_progress',
         });
 
-        const channel = await this.channelRepo.findById(job.channelId);
+        const channel = await this.channelRepo.findByIdAndServer(
+            job.channelId,
+            job.serverId,
+        );
         if (!channel) {
             await this.handleJobFailure(job, 'Channel no longer exists');
             return;
@@ -278,7 +287,10 @@ export class ExportService implements OnModuleInit, OnModuleDestroy {
     private async sendSuccessNotifications(job: IExportJob, token: string) {
         const user = await this.userRepo.findById(job.requestedBy);
         const server = await this.serverRepo.findById(job.serverId);
-        const channel = await this.channelRepo.findById(job.channelId);
+        const channel = await this.channelRepo.findByIdAndServer(
+            job.channelId,
+            job.serverId,
+        );
 
         if (!user || !server || !channel) return;
         assertDefined(channel.name, ErrorMessages.CHANNEL.NOT_FOUND);
@@ -320,7 +332,10 @@ export class ExportService implements OnModuleInit, OnModuleDestroy {
     private async sendFailureNotifications(job: IExportJob) {
         const user = await this.userRepo.findById(job.requestedBy);
         const server = await this.serverRepo.findById(job.serverId);
-        const channel = await this.channelRepo.findById(job.channelId);
+        const channel = await this.channelRepo.findByIdAndServer(
+            job.channelId,
+            job.serverId,
+        );
 
         if (!user || !server || !channel) return;
         assertDefined(channel.name, ErrorMessages.CHANNEL.NOT_FOUND);

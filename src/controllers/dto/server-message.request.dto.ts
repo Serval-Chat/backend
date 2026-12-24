@@ -5,6 +5,7 @@ import {
     IsMessageId,
     IsStickerId,
 } from '@/validation/schemas/common';
+import { ATTACHMENT_ID_REGEX } from '@/constants/attachments';
 import { IEmbed, IEmbedButton } from '@/models/Embed';
 import { Type } from 'class-transformer';
 import {
@@ -20,6 +21,7 @@ import {
     IsNumber,
     IsIn,
     IsPositive,
+    Matches,
     ValidateIf,
 } from 'class-validator';
 import { InteractionValue } from '@/types/interactions';
@@ -100,6 +102,7 @@ export class SendMessagePollDTO {
 
 export class MessageAttachmentDTO {
     @IsString()
+    @Matches(ATTACHMENT_ID_REGEX, { message: 'Invalid attachment ID' })
     public attachmentId!: string;
 
     @IsIn(['image', 'video', 'audio', 'text', 'file'])

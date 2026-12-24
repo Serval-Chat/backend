@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
 import { promises as fsPromises } from 'fs';
+import os from 'os';
 import path from 'path';
 
 import sharp from 'sharp';
@@ -424,6 +425,56 @@ describe('embedAttachmentContentForMessages', () => {
             mimeType: 'text/plain',
             name: filename,
             size: MAX_INLINE_ATTACHMENT_CONTENT_BYTES,
+        };
+
+        await embedAttachmentContentForMessages([
+            { attachments: [attachment] },
+        ]);
+
+        expect(attachment.content).toBeUndefined();
+    });
+
+    it('does not read files outside the uploads directory', async () => {
+        const dir = await fsPromises.mkdtemp(
+            path.join(os.tmpdir(), 'serchat-attachment-'),
+        );
+        const secretPath = path.join(dir, 'secret.env');
+        await fsPromises.writeFile(secretPath, 'JWT_SECRET=hunter2');
+
+        const attachment: IMessageAttachment = {
+            attachmentId: path.relative(uploadsDir, secretPath),
+            type: 'text',
+            mimeType: 'text/plain',
+            name: 'a',
+            size: 1,
+        };
+
+        try {
+            await embedAttachmentContentForMessages([
+                { attachments: [attachment] },
+            ]);
+        } finally {
+            await fsPromises.rm(dir, { recursive: true, force: true });
+        }
+
+        expect(attachment.attachmentId).toMatch(/^\.\.\//);
+        expect(attachment.content).toBeUndefined();
+    });
+
+    it('checks the real file size, not the size the sender claimed', async () => {
+        const filename = 'lies-about-size.txt';
+        createdFiles.push(filename);
+        await fsPromises.writeFile(
+            path.join(uploadsDir, filename),
+            'x'.repeat(MAX_INLINE_ATTACHMENT_CONTENT_BYTES),
+        );
+
+        const attachment: IMessageAttachment = {
+            attachmentId: filename,
+            type: 'text',
+            mimeType: 'text/plain',
+            name: filename,
+            size: 1,
         };
 
         await embedAttachmentContentForMessages([

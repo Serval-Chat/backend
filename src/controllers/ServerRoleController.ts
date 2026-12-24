@@ -60,6 +60,7 @@ import { imageFileFilter, imageUploadLimits, storage } from '@/config/multer';
 import {
     InvalidIconUploadError,
     iconsDir,
+    isIconFilename,
     removeIconFile,
     saveIconUpload,
 } from '@/utils/iconUpload';
@@ -724,14 +725,9 @@ export class ServerRoleController {
         @Req() req: ExpressRequest,
         @Res() res: Response,
     ): Promise<void> {
-        const filePath = path.join(
-            process.cwd(),
-            'uploads',
-            'role-icons',
-            filename,
-        );
+        const filePath = path.join(iconsDir('role-icons'), filename);
 
-        if (fs.existsSync(filePath) === false) {
+        if (!isIconFilename(filename) || fs.existsSync(filePath) === false) {
             res.status(404).send({ error: 'Icon not found' });
             return;
         }

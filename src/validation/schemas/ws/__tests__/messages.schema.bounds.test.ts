@@ -72,6 +72,19 @@ describe.each([
         },
     );
 
+    it.each(['../../.env', '/etc/passwd', 'a/b.txt', '..\\..\\.env'])(
+        'rejects %s as an attachmentId',
+        (attachmentId) => {
+            const result = schema.safeParse(
+                payload([attachment({ attachmentId })]),
+            );
+            expect(result.success).toBe(false);
+            expect(result.error?.issues[0]?.message).toBe(
+                'Invalid attachment ID',
+            );
+        },
+    );
+
     it('still accepts a real upload-shaped attachment', () => {
         // 20 hex + '-' + a 200-char sanitized name is the longest attachmentId
         // config/multer.ts can generate.
@@ -177,7 +190,8 @@ describe.each([
 
     it('still accepts a poll with no expiry', () => {
         const { poll, ...rest } = withPoll(new Date().toISOString());
-        const { expiresAt: _expiresAt, ...pollWithout } = poll;
+        const pollWithout: Partial<typeof poll> = { ...poll };
+        delete pollWithout.expiresAt;
 
         expect(schema.safeParse({ ...rest, poll: pollWithout }).success).toBe(
             true,

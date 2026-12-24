@@ -58,7 +58,7 @@ export class ExportController {
             new ApiError(403, 'You do not have permission to export messages'),
         );
 
-        return await this.exportService.getExportState(channelId);
+        return await this.exportService.getExportState(serverId, channelId);
     }
 
     @Post('servers/:serverId/channels/:channelId/export')

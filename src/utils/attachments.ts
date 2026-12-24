@@ -51,13 +51,22 @@ async function embedAttachmentContent(
 ): Promise<void> {
     if (
         attachment.type !== 'text' ||
-        attachment.size >= MAX_INLINE_ATTACHMENT_CONTENT_BYTES
+        attachment.size >= MAX_INLINE_ATTACHMENT_CONTENT_BYTES ||
+        path.basename(attachment.attachmentId) !== attachment.attachmentId
     ) {
         return;
     }
 
     try {
         const filePath = path.join(getUploadsDir(), attachment.attachmentId);
+        // attachment.size is whatever the sender claimed
+        const stats = await fsPromises.stat(filePath);
+        if (
+            !stats.isFile() ||
+            stats.size >= MAX_INLINE_ATTACHMENT_CONTENT_BYTES
+        ) {
+            return;
+        }
         attachment.content = await fsPromises.readFile(filePath, 'utf8');
     } catch (error) {
         logger.error(

@@ -57,6 +57,7 @@ const mockChannelRepo = {
     findByIdAndServer: jest.fn(scopedLookup([victimChannel])),
     findByServerId: jest.fn().mockResolvedValue([]),
     update: jest.fn(),
+    delete: jest.fn(),
 };
 const mockPermissionService = {
     requirePermission: jest.fn().mockResolvedValue(undefined),
@@ -73,6 +74,11 @@ const mockWsServer = {
 const mockServerAuditLogService = { createAndBroadcast: jest.fn() };
 const mockRoleRepo = { findByServerId: jest.fn().mockResolvedValue([]) };
 
+const mockExportService = { handleChannelDeletion: jest.fn() };
+const mockServerRepo = {
+    findById: jest.fn().mockResolvedValue({ name: 'Mine' }),
+};
+
 const buildController = (): ServerChannelController =>
     new ServerChannelController(
         mockChannelRepo as any,
@@ -83,8 +89,8 @@ const buildController = (): ServerChannelController =>
         mockPermissionService as any,
         { error: jest.fn(), warn: jest.fn() } as any,
         mockWsServer as any,
-        {} as any,
-        {} as any,
+        mockExportService as any,
+        mockServerRepo as any,
         {} as any,
         mockServerAuditLogService,
         mockRoleRepo as any,
@@ -107,6 +113,7 @@ describe('ServerChannelController - IDs from another server', () => {
         expect(mockCategoryRepo.update).not.toHaveBeenCalled();
         expect(mockCategoryRepo.delete).not.toHaveBeenCalled();
         expect(mockChannelRepo.update).not.toHaveBeenCalled();
+        expect(mockChannelRepo.delete).not.toHaveBeenCalled();
         expect(mockWsServer.broadcastToServer).not.toHaveBeenCalled();
     };
 
@@ -131,6 +138,16 @@ describe('ServerChannelController - IDs from another server', () => {
             ),
         ).rejects.toMatchObject({ status: 404 });
         expectNoWrites();
+    });
+
+    it('will not delete another server’s channel', async () => {
+        await expect(
+            controller.deleteChannel(attackerServerId, victimChannelId, userId),
+        ).rejects.toMatchObject({ status: 404 });
+        expectNoWrites();
+        expect(
+            mockServerAuditLogService.createAndBroadcast,
+        ).not.toHaveBeenCalled();
     });
 
     it('will not read another server’s category permissions', async () => {

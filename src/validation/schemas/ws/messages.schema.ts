@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_MESSAGE_LENGTH } from '@/config/env';
+import { ATTACHMENT_ID_REGEX } from '@/constants/attachments';
 import { PRESENCE_STATUSES } from '@/types/presence';
 import { isValidSnowflakeId } from '@/utils/snowflake';
 
@@ -12,7 +13,11 @@ const snowflake = (label: string): z.ZodType<string> =>
 
 const MessageAttachmentSchema = z
     .object({
-        attachmentId: z.string().min(1).max(255),
+        attachmentId: z
+            .string()
+            .min(1)
+            .max(255)
+            .regex(ATTACHMENT_ID_REGEX, 'Invalid attachment ID'),
         type: z.enum(['image', 'video', 'audio', 'text', 'file']),
         mimeType: z.string().min(1).max(255),
         name: z.string().min(1).max(255),

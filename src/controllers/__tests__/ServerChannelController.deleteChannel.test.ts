@@ -5,7 +5,7 @@ import type { JWTPayload } from '@/utils/jwt';
 import { ServerChannelController } from '../ServerChannelController';
 
 const mockChannelRepo = {
-    findById: jest.fn(),
+    findByIdAndServer: jest.fn(),
     delete: jest.fn(),
 };
 const mockServerMemberRepo = {};
@@ -80,7 +80,7 @@ describe('ServerChannelController - deleteChannel', () => {
     });
 
     it('deletes a channel successfully', async () => {
-        mockChannelRepo.findById.mockResolvedValue({
+        mockChannelRepo.findByIdAndServer.mockResolvedValue({
             _id: channelId,
             serverId: serverId,
             name: 'test-channel',
